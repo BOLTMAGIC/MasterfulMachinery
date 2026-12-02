@@ -15,11 +15,13 @@ import io.ticticboom.mods.mm.tool.ToolData;
 import io.ticticboom.mods.mm.tool.ToolTarget;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.Camera;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.block.BlockRenderDispatcher;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
@@ -31,7 +33,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
-import net.minecraftforge.client.model.data.ModelData;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -51,7 +52,9 @@ import java.util.Set;
  */
 @Mod.EventBusSubscriber(modid = Ref.ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class ToolHologramRenderer {
-    private static final float GHOST_ALPHA = 0.4F;
+    /** The ghosts on the GPU; re-baked only when {@link #ghosts} changes. */
+    private static final HologramMesh MESH = new HologramMesh();
+    private static boolean meshDirty;
     /** How often an unchanged plan is rebuilt anyway, to follow blocks placed or broken around it. */
     private static final int REFRESH_TICKS = 10;
 
@@ -88,7 +91,9 @@ public final class ToolHologramRenderer {
         Object structure = tool.isEmpty() ? null : ToolBuilds.selectedStructure(tool);
         if (structure == null && !tool.isEmpty()) {
             ResourceLocation builderId = ToolData.builderStructure(tool);
-            structure = builderId == null ? null : BuildableStructureRegistry.CLIENT.get(builderId);
+            // a generated machine is keyed by its (stable) definition; its settings are read when the plan is made
+            var machine = builderId == null ? null : io.ticticboom.mods.mm.builder.structure.generated.GeneratedStructures.get(builderId);
+            structure = machine != null ? machine : builderId == null ? null : BuildableStructureRegistry.CLIENT.get(builderId);
         }
         ToolTarget target = structure == null ? null : ToolTarget.resolve(player, tool, ToolPlacementSettings.range());
         if (target == null
@@ -120,8 +125,17 @@ public final class ToolHologramRenderer {
     private static void rebuild(Level level, Player player, ItemStack tool, Object structure) {
         AssemblyPlanner.Plan steps;
         List<BlockPos> planObstructed;
-        if (structure instanceof BuildableStructure builder) {
-            FixedBuildPlan plan = FixedBuildPlan.create(level, builder, keyPos, keyFace, keyFacing, keyTurns);
+        if (structure instanceof BuildableStructure || structure instanceof io.ticticboom.mods.mm.builder.structure.generated.GeneratedMachine) {
+            // as the server will build it: the tool's settings (generated machines) and variant picks
+            ResourceLocation id = structure instanceof BuildableStructure builder ? builder.id()
+                    : ((io.ticticboom.mods.mm.builder.structure.generated.GeneratedMachine) structure).id();
+            BuildableStructure built = io.ticticboom.mods.mm.builder.structure.BuilderStructures.resolve(id, tool,
+                    BuildableStructureRegistry.CLIENT, io.ticticboom.mods.mm.builder.structure.variant.VariantRules.CLIENT);
+            if (built == null) {
+                clear();
+                return;
+            }
+            FixedBuildPlan plan = FixedBuildPlan.create(level, built, keyPos, keyFace, keyFacing, keyTurns);
             steps = plan.plan();
             planObstructed = plan.obstructed();
         } else {
@@ -151,6 +165,10 @@ public final class ToolHologramRenderer {
                 toDraw.add(step);
             }
         }
+        // the plan is remade every few ticks; the mesh only when what it shows actually changed
+        if (!toDraw.equals(ghosts)) {
+            meshDirty = true;
+        }
         ghosts = toDraw;
         obstructed = planObstructed;
         bounds = toDraw.isEmpty() && planObstructed.isEmpty() ? null : box;
@@ -158,6 +176,11 @@ public final class ToolHologramRenderer {
     }
 
     private static void clear() {
+        if (!ghosts.isEmpty()) {
+            // client tick runs on the render thread, so the GPU buffers can go right away
+            MESH.close();
+            meshDirty = false;
+        }
         ghosts = List.of();
         obstructed = List.of();
         bounds = null;
@@ -181,106 +204,74 @@ public final class ToolHologramRenderer {
         PoseStack poseStack = event.getPoseStack();
         Vec3 camera = event.getCamera().getPosition();
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
-        poseStack.pushPose();
-        poseStack.translate(-camera.x, -camera.y, -camera.z);
 
         if (bounds != null) {
-            renderGhosts(poseStack, buffers, mc.getBlockRenderer());
+            if (meshDirty) {
+                MESH.rebuild(ghosts);
+                meshDirty = false;
+            }
+            MESH.draw(poseStack, event.getProjectionMatrix(), camera, HologramShapes.pulseAlpha(net.minecraft.Util.getMillis()));
         }
+        poseStack.pushPose();
+        poseStack.translate(-camera.x, -camera.y, -camera.z);
         VertexConsumer lines = buffers.getBuffer(RenderType.lines());
         if (bounds != null) {
             for (BlockPos pos : obstructed) {
                 LevelRenderer.renderLineBox(poseStack, lines, new AABB(pos).inflate(0.01D), 1.0F, 0.0F, 0.0F, 1.0F);
             }
+            // corner brackets: light blue while the area is free, red when something is in the way
             boolean clear = obstructed.isEmpty();
-            LevelRenderer.renderLineBox(poseStack, lines, bounds.inflate(0.02D), clear ? 0.0F : 1.0F, clear ? 1.0F : 0.0F, clear ? 0.05F : 0.0F, 1.0F);
+            renderBrackets(poseStack, lines, bounds.inflate(0.02D), clear ? 0x55 / 255f : 1.0F, clear ? 0xCC / 255f : 0.0F,
+                    clear ? 1.0F : 0.0F);
         }
         for (BlockPos pos : dismantle) {
             LevelRenderer.renderLineBox(poseStack, lines, new AABB(pos).inflate(0.01D), 1.0F, 0.1F, 0.1F, 1.0F);
         }
         buffers.endBatch(RenderType.lines());
+        if (bounds != null) {
+            Component name = structureName(keyStructure);
+            if (name != null) {
+                renderLabel(poseStack, buffers, event.getCamera(), mc.font, name);
+                buffers.endBatch();
+            }
+        }
         poseStack.popPose();
     }
 
-    private static void renderGhosts(PoseStack poseStack, MultiBufferSource.BufferSource buffers, BlockRenderDispatcher dispatcher) {
-        if (ghosts.isEmpty()) {
-            return;
+    private static void renderBrackets(PoseStack poseStack, VertexConsumer lines, AABB box, float r, float g, float b) {
+        PoseStack.Pose pose = poseStack.last();
+        for (float[] s : HologramShapes.cornerSegments(box)) {
+            float nx = s[3] - s[0];
+            float ny = s[4] - s[1];
+            float nz = s[5] - s[2];
+            float length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+            if (length <= 0) continue;
+            nx /= length;
+            ny /= length;
+            nz /= length;
+            lines.vertex(pose.pose(), s[0], s[1], s[2]).color(r, g, b, 1.0F).normal(pose.normal(), nx, ny, nz).endVertex();
+            lines.vertex(pose.pose(), s[3], s[4], s[5]).color(r, g, b, 1.0F).normal(pose.normal(), nx, ny, nz).endVertex();
         }
-        VertexConsumer ghost = new AlphaVertexConsumer(buffers.getBuffer(RenderType.translucent()), GHOST_ALPHA);
-        for (AssemblyPlanner.Planned step : ghosts) {
-            BlockPos pos = step.pos();
-            poseStack.pushPose();
-            poseStack.translate(pos.getX(), pos.getY(), pos.getZ());
-            // slightly shrunk so faces never z-fight with neighbouring real blocks
-            poseStack.translate(0.5D, 0.5D, 0.5D);
-            poseStack.scale(0.98F, 0.98F, 0.98F);
-            poseStack.translate(-0.5D, -0.5D, -0.5D);
-            BlockState state = step.state();
-            // null render type: every quad of the model, whatever layer it normally draws in
-            dispatcher.getModelRenderer().renderModel(poseStack.last(), ghost, state, dispatcher.getBlockModel(state),
-                    1.0F, 1.0F, 1.0F, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, ModelData.EMPTY, null);
-            poseStack.popPose();
-        }
-        buffers.endBatch(RenderType.translucent());
     }
 
-    /** Passes vertices through with their alpha replaced, making any block model see-through. */
-    private record AlphaVertexConsumer(VertexConsumer delegate, float alpha) implements VertexConsumer {
-        @Override
-        public VertexConsumer vertex(double x, double y, double z) {
-            delegate.vertex(x, y, z);
-            return this;
+    @Nullable
+    private static Component structureName(@Nullable Object structure) {
+        if (structure instanceof StructureModel model) return Component.literal(model.name());
+        if (structure instanceof BuildableStructure builder) return builder.displayName();
+        if (structure instanceof io.ticticboom.mods.mm.builder.structure.generated.GeneratedMachine machine) {
+            return Component.translatableWithFallback(BuildableStructure.langKey(machine.id()), BuildableStructure.fallbackName(machine.id()));
         }
+        return null;
+    }
 
-        @Override
-        public VertexConsumer color(int r, int g, int b, int a) {
-            delegate.color(r, g, b, (int) (alpha * 255));
-            return this;
-        }
-
-        @Override
-        public VertexConsumer uv(float u, float v) {
-            delegate.uv(u, v);
-            return this;
-        }
-
-        @Override
-        public VertexConsumer overlayCoords(int u, int v) {
-            delegate.overlayCoords(u, v);
-            return this;
-        }
-
-        @Override
-        public VertexConsumer uv2(int u, int v) {
-            delegate.uv2(u, v);
-            return this;
-        }
-
-        @Override
-        public VertexConsumer normal(float x, float y, float z) {
-            delegate.normal(x, y, z);
-            return this;
-        }
-
-        @Override
-        public void endVertex() {
-            delegate.endVertex();
-        }
-
-        @Override
-        public void vertex(float x, float y, float z, float r, float g, float b, float a, float u, float v,
-                           int overlay, int light, float nx, float ny, float nz) {
-            delegate.vertex(x, y, z, r, g, b, alpha, u, v, overlay, light, nx, ny, nz);
-        }
-
-        @Override
-        public void defaultColor(int r, int g, int b, int a) {
-            delegate.defaultColor(r, g, b, (int) (alpha * 255));
-        }
-
-        @Override
-        public void unsetDefaultColor() {
-            delegate.unsetDefaultColor();
-        }
+    /** The structure's name half a block over the outline's top centre, facing the camera like a name tag. */
+    private static void renderLabel(PoseStack poseStack, MultiBufferSource buffers, Camera camera, Font font, Component name) {
+        poseStack.pushPose();
+        poseStack.translate((bounds.minX + bounds.maxX) / 2, bounds.maxY + 0.5, (bounds.minZ + bounds.maxZ) / 2);
+        poseStack.mulPose(camera.rotation());
+        poseStack.scale(-0.025F, -0.025F, 0.025F);
+        font.drawInBatch(name, -font.width(name) / 2f, 0, 0xFF55CCFF, false, poseStack.last().pose(), buffers,
+                Font.DisplayMode.SEE_THROUGH, 0x40000000, LightTexture.FULL_BRIGHT);
+        poseStack.popPose();
     }
 }

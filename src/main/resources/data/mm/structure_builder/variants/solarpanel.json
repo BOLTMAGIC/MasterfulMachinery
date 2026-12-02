@@ -1,0 +1,36 @@
+{
+  "structures": [
+    "mm:voidminer/solarpanel_tier*"
+  ],
+  "slot": "voidminers:null_modifier",
+  "categories": [
+    {
+      "name": "mm.variant.efficiency",
+      "blocks": [
+        "voidminers:solar_rubetine_efficiency_modifier",
+        "voidminers:solar_aurantium_efficiency_modifier",
+        "voidminers:solar_citrinetine_efficiency_modifier",
+        "voidminers:solar_verdium_efficiency_modifier",
+        "voidminers:solar_azurine_efficiency_modifier",
+        "voidminers:solar_caerium_efficiency_modifier",
+        "voidminers:solar_amethystine_efficiency_modifier",
+        "voidminers:solar_rosarium_efficiency_modifier",
+        "voidminers:solar_ultimate_efficiency_modifier"
+      ]
+    },
+    {
+      "name": "mm.variant.weather",
+      "blocks": [
+        "voidminers:solar_rubetine_weather_modifier",
+        "voidminers:solar_aurantium_weather_modifier",
+        "voidminers:solar_citrinetine_weather_modifier",
+        "voidminers:solar_verdium_weather_modifier",
+        "voidminers:solar_azurine_weather_modifier",
+        "voidminers:solar_caerium_weather_modifier",
+        "voidminers:solar_amethystine_weather_modifier",
+        "voidminers:solar_rosarium_weather_modifier",
+        "voidminers:solar_ultimate_weather_modifier"
+      ]
+    }
+  ]
+}

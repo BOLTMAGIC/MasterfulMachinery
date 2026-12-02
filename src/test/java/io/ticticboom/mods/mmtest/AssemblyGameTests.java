@@ -3,6 +3,7 @@ package io.ticticboom.mods.mmtest;
 import io.ticticboom.mods.mm.Ref;
 import io.ticticboom.mods.mm.builder.AssemblyJob;
 import io.ticticboom.mods.mm.builder.AssemblyPlanner;
+import io.ticticboom.mods.mm.setup.MMRegisters;
 import io.ticticboom.mods.mm.builder.MaterialSource;
 import io.ticticboom.mods.mm.builder.PlayerMaterials;
 import io.ticticboom.mods.mm.builder.PlayerMaterialSource;
@@ -141,6 +142,34 @@ public class AssemblyGameTests {
         expectBlock(helper, controller.offset(GLASS), Blocks.STONE);
         expectBlock(helper, controller.offset(STRICT), Blocks.AIR);
         check(helper, !structure.formed(helper.getLevel(), controller), "structure should not form with parts missing");
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void obstructionsListPlayerBuiltBlocks(GameTestHelper helper) {
+        BlockPos controller = placeController(helper, Direction.NORTH);
+        StructureModel structure = structure(helper);
+        // something the player built where the glass belongs: the controller's Assemble must not start
+        helper.getLevel().setBlockAndUpdate(controller.offset(GLASS), Blocks.STONE.defaultBlockState());
+        var plan = AssemblyPlanner.planCompletion(helper.getLevel(), structure, controller, new TierPrefs(), block -> true);
+        check(helper, plan != null, "an unformed structure should have a plan");
+        var obstructions = AssemblyPlanner.obstructions(helper.getLevel(), plan);
+        check(helper, obstructions.equals(List.of(controller.offset(GLASS))), "expected only the stone, got " + obstructions);
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void obstructionsIgnoreFreeAndFittingBlocks(GameTestHelper helper) {
+        BlockPos controller = placeController(helper, Direction.NORTH);
+        StructureModel structure = structure(helper);
+        // grass is replaced, another allowed tier and a helper block are the structure check's business
+        helper.getLevel().setBlockAndUpdate(controller.offset(GLASS), Blocks.GRASS.defaultBlockState());
+        helper.getLevel().setBlockAndUpdate(controller.offset(FLEX), port("m").defaultBlockState());
+        helper.getLevel().setBlockAndUpdate(controller.offset(STRICT), MMRegisters.INPUT_GATEWAY.get().defaultBlockState());
+        var plan = AssemblyPlanner.planCompletion(helper.getLevel(), structure, controller, new TierPrefs(), block -> true);
+        check(helper, plan != null, "an unformed structure should have a plan");
+        var obstructions = AssemblyPlanner.obstructions(helper.getLevel(), plan);
+        check(helper, obstructions.isEmpty(), "expected no obstructions, got " + obstructions);
         helper.succeed();
     }
 

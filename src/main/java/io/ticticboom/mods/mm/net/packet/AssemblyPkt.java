@@ -2,6 +2,7 @@ package io.ticticboom.mods.mm.net.packet;
 
 import io.ticticboom.mods.mm.builder.AssemblyJobs;
 import io.ticticboom.mods.mm.builder.AssemblyPlanner;
+import io.ticticboom.mods.mm.util.StructurePasteUtil;
 import io.ticticboom.mods.mm.builder.PlayerMaterials;
 import io.ticticboom.mods.mm.controller.machine.register.MachineControllerBlockEntity;
 import io.ticticboom.mods.mm.controller.machine.register.MachineControllerMenu;
@@ -83,6 +84,12 @@ public record AssemblyPkt(BlockPos pos, Action action, String key, int value) {
         var plan = AssemblyPlanner.planCompletion(player.level(), structure, pos, controller.getAssemblyTiers(), b -> PlayerMaterials.has(player, b));
         if (plan == null) {
             player.displayClientMessage(Component.translatable("message.mm.assemble.already"), true);
+            return;
+        }
+        // like the Structure Builder: never start when a block is in the way, or the machine is left half built
+        var obstructed = AssemblyPlanner.obstructions(player.level(), plan);
+        if (!obstructed.isEmpty()) {
+            player.displayClientMessage(StructurePasteUtil.obstructionMessage("message.mm.assemble.obstructed", obstructed), false);
             return;
         }
         if (!AssemblyJobs.start(player, pos, plan)) {

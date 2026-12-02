@@ -222,6 +222,11 @@ public class GuiStructureRenderer {
         viewTransform.zoom(scrollDelta);
     }
 
+    /** Turns the structure around the vertical axis by {@code degrees}. */
+    public void rotate(double degrees) {
+        viewTransform.rotate(degrees);
+    }
+
     public void resetTransforms() {
         viewTransform.reset();
     }

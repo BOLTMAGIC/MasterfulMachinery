@@ -4,6 +4,9 @@ import io.ticticboom.mods.mm.builder.AssemblyPlanner;
 import io.ticticboom.mods.mm.builder.PlayerMaterials;
 import io.ticticboom.mods.mm.builder.TierPrefs;
 import io.ticticboom.mods.mm.builder.structure.BuildableStructure;
+import io.ticticboom.mods.mm.client.tool.page.MaterialStatus;
+import io.ticticboom.mods.mm.client.tool.page.MeStockMerge;
+import io.ticticboom.mods.mm.client.tool.page.ToolGui;
 import io.ticticboom.mods.mm.client.util.CountFormat;
 import io.ticticboom.mods.mm.client.util.TextRenderUtil;
 import io.ticticboom.mods.mm.structure.StructureModel;
@@ -26,13 +29,14 @@ import java.util.List;
 import java.util.Map;
 
 /** Materials for the selected structure, compared with the player's inventory and the tool's store. */
-final class ToolMaterialsTab {
+public final class ToolMaterialsTab {
     private static final int ROW = 20;
     private static final int COMPACT_ROW = 18;
     private static final int TEXT = 0xFFE0E0E0;
     private static final int LABEL = 0xFF9A9A9A;
     private static final int GREEN = 0xFF55D76A;
-    private static final int MISSING = 0xFFFFD84D;
+    private static final int MISSING = 0xFFFF5555;
+    private static final String ME_MARK = "ME";
 
     private record Material(ItemStack stack, int needed) {}
 
@@ -49,15 +53,17 @@ final class ToolMaterialsTab {
     private int width;
     private int height;
     private int scroll;
+    // false on the detail page, whose sub-tab already says "Materials"
+    private boolean titled = true;
 
-    ToolMaterialsTab(Font font, MultiblockToolMenu menu, TierPrefs prefs, boolean compact) {
+    public ToolMaterialsTab(Font font, MultiblockToolMenu menu, TierPrefs prefs, boolean compact) {
         this.font = font;
         this.menu = menu;
         this.prefs = prefs;
         this.compact = compact;
     }
 
-    void setBounds(int x, int y, int width, int height) {
+    public void setBounds(int x, int y, int width, int height) {
         this.x = x;
         this.y = y;
         this.width = width;
@@ -65,7 +71,7 @@ final class ToolMaterialsTab {
         clampScroll();
     }
 
-    void refresh(@Nullable StructureModel selected, @Nullable BuildableStructure selectedBuilder) {
+    public void refresh(@Nullable StructureModel selected, @Nullable BuildableStructure selectedBuilder) {
         Map<Item, Integer> current = new HashMap<>();
         // Match the build source: tool store, main inventory and hotbar. It does not consume offhand items.
         for (int i = 0; i < MultiblockToolMenu.STORE_SLOTS + 36; i++) {
@@ -105,6 +111,13 @@ final class ToolMaterialsTab {
         return result;
     }
 
+    /** How many kinds of material are short, as of the last {@link #refresh}. */
+    public int missingCount() {
+        Map<Item, Integer> needed = new HashMap<>();
+        for (Material material : materials) needed.merge(material.stack.getItem(), material.needed, Integer::sum);
+        return MeStockMerge.missing(owned, ClientMeStock.get(), needed);
+    }
+
     private static void add(Map<Item, Integer> counts, @Nullable Block block) {
         if (block != null && !block.asItem().getDefaultInstance().isEmpty()) {
             counts.merge(block.asItem(), 1, Integer::sum);
@@ -112,15 +125,26 @@ final class ToolMaterialsTab {
     }
 
     private int rowHeight() { return compact ? COMPACT_ROW : ROW; }
-    private int listTop() { return y + (compact ? 15 : 28); }
+    private int listTop() { return y + (!titled ? 2 : compact ? 15 : 28); }
+
+    /** Whether the list draws its own title (and, full size, the source line) above the rows. */
+    public void setTitled(boolean titled) {
+        this.titled = titled;
+        clampScroll();
+    }
     private int listBottom() { return y + height - 3; }
     private int maxScroll() { return Math.max(0, materials.size() * rowHeight() - (listBottom() - listTop())); }
     private void clampScroll() { scroll = Math.max(0, Math.min(scroll, maxScroll())); }
 
-    void render(GuiGraphics gfx, @Nullable StructureModel selected, @Nullable BuildableStructure builder) {
+    public void render(GuiGraphics gfx, @Nullable StructureModel selected, @Nullable BuildableStructure builder) {
         refresh(selected, builder);
-        gfx.drawString(font, Component.translatable("gui.mm.tool.materials.title"), x + 4, y + 3, TEXT, false);
-        if (!compact) gfx.drawString(font, Component.translatable("gui.mm.tool.materials.source"), x + 4, y + 15, LABEL, false);
+        // the bound network's stock of these items, asked about once a second while the list shows
+        List<Item> items = new ArrayList<>();
+        for (Material material : materials) items.add(material.stack.getItem());
+        ClientMeStock.requestIfDue(items);
+        Map<Item, Long> me = ClientMeStock.get();
+        if (titled) gfx.drawString(font, Component.translatable("gui.mm.tool.materials.title"), x + 4, y + 3, TEXT, false);
+        if (titled && !compact) gfx.drawString(font, Component.translatable("gui.mm.tool.materials.source"), x + 4, y + 15, LABEL, false);
         if (selected == null && builder == null) {
             TextRenderUtil.drawClipped(gfx, font, Component.translatable("gui.mm.tool.materials.no_selection"),
                     x + 4, listTop() + 5, width - 8, LABEL);
@@ -131,14 +155,21 @@ final class ToolMaterialsTab {
             int rowY = listTop() + i * rowHeight() - scroll;
             if (rowY + rowHeight() <= listTop() || rowY >= listBottom()) continue;
             Material material = materials.get(i);
-            int available = owned.getOrDefault(material.stack.getItem(), 0);
+            Item item = material.stack.getItem();
+            long available = MeStockMerge.total(item, owned, me);
             boolean enough = available >= material.needed;
             gfx.renderItem(material.stack, x + 4, rowY + 1);
-            String count = compact ? CountFormat.compact(available) + "/" + CountFormat.compact(material.needed)
-                    : available + "/" + material.needed;
+            String have = compact || available > 99_999 ? CountFormat.compact(available) : String.valueOf(available);
+            String count = have + "/" + (compact ? CountFormat.compact(material.needed) : String.valueOf(material.needed));
             int countX = x + width - 20 - font.width(count);
+            int nameRight = countX;
+            if (MeStockMerge.fromMe(item, owned, me)) {
+                // part of this comes from the ME network
+                nameRight = countX - font.width(ME_MARK) - 3;
+                gfx.drawString(font, ME_MARK, nameRight, rowY + 4, ToolGui.ACCENT, false);
+            }
             TextRenderUtil.drawClipped(gfx, font, material.stack.getHoverName(), x + 24, rowY + 4,
-                    Math.max(0, countX - x - 27), TEXT);
+                    Math.max(0, nameRight - x - 27), TEXT);
             gfx.drawString(font, count, countX, rowY + 4, enough ? GREEN : MISSING, false);
             if (enough) drawCheck(gfx, x + width - 15, rowY + 5);
         }
@@ -160,19 +191,27 @@ final class ToolMaterialsTab {
         gfx.fill(x + 8, y, x + 10, y + 2, GREEN);
     }
 
-    boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
         if (mouseX < x || mouseX >= x + width || mouseY < listTop() || mouseY >= listBottom()) return false;
         scroll = Math.max(0, Math.min(maxScroll(), scroll - (int) Math.signum(delta) * rowHeight()));
         return true;
     }
 
     @Nullable
-    List<Component> tooltip(double mouseX, double mouseY) {
+    public List<Component> tooltip(double mouseX, double mouseY) {
         int index = hoveredIndex(mouseX, mouseY);
         if (index < 0) return null;
         Material material = materials.get(index);
-        return List.of(material.stack.getHoverName(), Component.translatable("gui.mm.tool.materials.count",
-                owned.getOrDefault(material.stack.getItem(), 0), material.needed));
+        Item item = material.stack.getItem();
+        Map<Item, Long> me = ClientMeStock.get();
+        List<Component> lines = new ArrayList<>();
+        lines.add(material.stack.getHoverName());
+        lines.add(Component.translatable("gui.mm.tool.materials.count", MeStockMerge.total(item, owned, me), material.needed));
+        if (MeStockMerge.fromMe(item, owned, me)) {
+            lines.add(Component.translatable("gui.mm.tool.materials.me_breakdown", owned.getOrDefault(item, 0), me.get(item))
+                    .withStyle(net.minecraft.ChatFormatting.AQUA));
+        }
+        return lines;
     }
 
     private int hoveredIndex(double mouseX, double mouseY) {
@@ -182,13 +221,13 @@ final class ToolMaterialsTab {
     }
 
     @Nullable
-    ItemStack ingredientAt(double mouseX, double mouseY) {
+    public ItemStack ingredientAt(double mouseX, double mouseY) {
         int index = hoveredIndex(mouseX, mouseY);
         return index < 0 ? null : materials.get(index).stack.copyWithCount(1);
     }
 
     @Nullable
-    Rect2i ingredientAreaAt(double mouseX, double mouseY) {
+    public Rect2i ingredientAreaAt(double mouseX, double mouseY) {
         int index = hoveredIndex(mouseX, mouseY);
         if (index < 0) return null;
         int rowY = listTop() + index * rowHeight() - scroll;

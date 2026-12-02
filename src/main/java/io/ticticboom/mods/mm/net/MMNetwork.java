@@ -91,5 +91,14 @@ public class MMNetwork {
         INSTANCE.registerMessage(index++, io.ticticboom.mods.mm.net.packet.ToolAnchorPkt.class,
                 io.ticticboom.mods.mm.net.packet.ToolAnchorPkt::encode, io.ticticboom.mods.mm.net.packet.ToolAnchorPkt::decode,
                 io.ticticboom.mods.mm.net.packet.ToolAnchorPkt::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        INSTANCE.registerMessage(index++, io.ticticboom.mods.mm.net.packet.ToolMeStockRequestPkt.class,
+                io.ticticboom.mods.mm.net.packet.ToolMeStockRequestPkt::encode, io.ticticboom.mods.mm.net.packet.ToolMeStockRequestPkt::decode,
+                io.ticticboom.mods.mm.net.packet.ToolMeStockRequestPkt::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        INSTANCE.registerMessage(index++, io.ticticboom.mods.mm.net.packet.ToolMeStockPkt.class,
+                io.ticticboom.mods.mm.net.packet.ToolMeStockPkt::encode, io.ticticboom.mods.mm.net.packet.ToolMeStockPkt::decode,
+                io.ticticboom.mods.mm.net.packet.ToolMeStockPkt::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        INSTANCE.registerMessage(index++, io.ticticboom.mods.mm.net.packet.VariantRulesSyncPkt.class,
+                io.ticticboom.mods.mm.net.packet.VariantRulesSyncPkt::encode, io.ticticboom.mods.mm.net.packet.VariantRulesSyncPkt::decode,
+                io.ticticboom.mods.mm.net.packet.VariantRulesSyncPkt::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 }

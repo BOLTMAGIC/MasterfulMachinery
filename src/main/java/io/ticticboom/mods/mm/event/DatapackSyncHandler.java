@@ -38,6 +38,8 @@ public class DatapackSyncHandler {
         }
         try {
             BuildableStructureSync.send(target);
+            MMNetwork.INSTANCE.send(target, new io.ticticboom.mods.mm.net.packet.VariantRulesSyncPkt(
+                    io.ticticboom.mods.mm.builder.structure.variant.VariantRules.SERVER.json()));
             MMNetwork.INSTANCE.send(target,
                     new StructureCategoriesSyncPkt(StructureCategories.get(event.getPlayer() != null
                             ? event.getPlayer().getServer() : event.getPlayerList().getServer()).snapshot()));
