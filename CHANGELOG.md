@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on "Keep a Changelog" and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.36.7] - 2026-12-02
+**Special Thanks:**
+
+- **Knozyy** – Structure Builder changes: craft queue and one-click builds, new tool screen.
+
+### Added
+#### 112 – Structure Builder craft queue and one-click builds
+#### 113 – Structure Builder: new tool screen
+
 ## [0.1.36.6] - 2026-11-24
 **Special Thanks:**
 
