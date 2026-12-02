@@ -185,4 +185,58 @@ public final class ToolData {
     public static void setInstantBuild(ItemStack stack, boolean value) {
         stack.getOrCreateTag().putBoolean(INSTANT_BUILD_KEY, value);
     }
+
+    private static final String VARIANTS_KEY = "Variants";
+
+    /**
+     * The tool's variant picks for one builder structure: category name -> block (null = none) and count
+     * ({@link io.ticticboom.mods.mm.builder.structure.variant.VariantDistribution#AUTO} = share). Empty when none set.
+     */
+    public static java.util.Map<String, io.ticticboom.mods.mm.builder.structure.variant.VariantDistribution.Choice<ResourceLocation>> variants(
+            ItemStack stack, ResourceLocation structure) {
+        CompoundTag tag = stack.getTag();
+        if (tag == null || !tag.contains(VARIANTS_KEY, Tag.TAG_COMPOUND)) return java.util.Map.of();
+        CompoundTag picks = tag.getCompound(VARIANTS_KEY).getCompound(structure.toString());
+        var result = new java.util.LinkedHashMap<String, io.ticticboom.mods.mm.builder.structure.variant.VariantDistribution.Choice<ResourceLocation>>();
+        for (String category : picks.getAllKeys()) {
+            CompoundTag pick = picks.getCompound(category);
+            String block = pick.getString("Block");
+            int count = pick.contains("Count", Tag.TAG_INT) ? pick.getInt("Count")
+                    : io.ticticboom.mods.mm.builder.structure.variant.VariantDistribution.AUTO;
+            result.put(category, new io.ticticboom.mods.mm.builder.structure.variant.VariantDistribution.Choice<>(
+                    block.isEmpty() ? null : ResourceLocation.tryParse(block), count));
+        }
+        return result;
+    }
+
+    public static void setVariant(ItemStack stack, ResourceLocation structure, String category, @Nullable ResourceLocation block, int count) {
+        CompoundTag all = stack.getOrCreateTag().getCompound(VARIANTS_KEY);
+        CompoundTag picks = all.getCompound(structure.toString());
+        CompoundTag pick = new CompoundTag();
+        pick.putString("Block", block == null ? "" : block.toString());
+        pick.putInt("Count", count);
+        picks.put(category, pick);
+        all.put(structure.toString(), picks);
+        stack.getOrCreateTag().put(VARIANTS_KEY, all);
+    }
+
+    private static final String PARAMS_KEY = "Params";
+
+    /** The tool's settings for one generated machine: setting key -> value. Empty when none set (defaults apply). */
+    public static java.util.Map<String, Integer> params(ItemStack stack, ResourceLocation structure) {
+        CompoundTag tag = stack.getTag();
+        if (tag == null || !tag.contains(PARAMS_KEY, Tag.TAG_COMPOUND)) return java.util.Map.of();
+        CompoundTag values = tag.getCompound(PARAMS_KEY).getCompound(structure.toString());
+        var result = new java.util.HashMap<String, Integer>();
+        for (String key : values.getAllKeys()) result.put(key, values.getInt(key));
+        return result;
+    }
+
+    public static void setParam(ItemStack stack, ResourceLocation structure, String key, int value) {
+        CompoundTag all = stack.getOrCreateTag().getCompound(PARAMS_KEY);
+        CompoundTag values = all.getCompound(structure.toString());
+        values.putInt(key, value);
+        all.put(structure.toString(), values);
+        stack.getOrCreateTag().put(PARAMS_KEY, all);
+    }
 }

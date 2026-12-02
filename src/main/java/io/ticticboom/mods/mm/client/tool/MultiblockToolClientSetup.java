@@ -25,6 +25,7 @@ public class MultiblockToolClientSetup {
         MultiblockToolItem.setDismantleKeyName(ToolKeys.DISMANTLE::getTranslatedKeyMessage);
         MultiblockToolItem.setAnchorKeyName(ToolKeys.ANCHOR::getTranslatedKeyMessage);
         ToolHudPkt.setClientHandler(ToolHudOverlay::receive);
+        ClientMeStock.register();
     }
 
     /** The craft HUD draws after the action bar and the health/food rows, so it can sit above them. */

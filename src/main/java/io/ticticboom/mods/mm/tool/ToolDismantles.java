@@ -127,9 +127,17 @@ public final class ToolDismantles {
     }
 
     private static void start(ServerPlayer player, Prepared prepared) {
-        if (!AssemblyJobs.startDismantle(player, prepared.job(player.serverLevel()), prepared.sink())) {
+        if (!AssemblyJobs.startDismantle(player, prepared.job(player.serverLevel()), prepared.sink(), mode(prepared.tool()))) {
             refuseBusy(player);
         }
+    }
+
+    /**
+     * How fast a dismantle runs: the same setting as building. The tool's "instant" option (or the server's INSTANT
+     * build mode) breaks the whole machine in one tick; otherwise it goes at the usual blocks per tick.
+     */
+    public static ToolBuildMode mode(ItemStack tool) {
+        return MMConfigSetup.COMMON.toolBuildMode.get().forTool(ToolData.instantBuild(tool));
     }
 
     /** Checked before any planning: a player runs one job at a time. */

@@ -114,6 +114,11 @@ public class AutoTransform {
         lastY = mouseY;
     }
 
+    /** Turns the view around the vertical axis, as a sideways drag does; for buttons and auto-spin. */
+    public void rotate(double degrees) {
+        xRotation += degrees;
+    }
+
     /** Mouse wheel zoom: each notch scales the view by 10%. */
     public void zoom(double scrollDelta) {
         scaleFactor = (float) Math.min(MAX_SCALE, Math.max(MIN_SCALE, scaleFactor * Math.pow(1.1, scrollDelta)));

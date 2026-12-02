@@ -20,6 +20,7 @@ public class ForgeEventsListener {
         event.addListener(new StructureManager());
         event.addListener(new MachineRecipeManager());
         event.addListener(new BuildableStructureLoader());
+        event.addListener(new io.ticticboom.mods.mm.builder.structure.variant.VariantRulesLoader());
     }
 
     @SubscribeEvent

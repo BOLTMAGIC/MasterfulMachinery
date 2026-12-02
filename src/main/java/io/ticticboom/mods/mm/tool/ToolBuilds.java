@@ -85,7 +85,9 @@ public final class ToolBuilds {
     /** The selected non-MM structure, from the server's registry, or null. */
     public static @Nullable BuildableStructure selectedBuilderStructure(ItemStack tool) {
         ResourceLocation id = ToolData.builderStructure(tool);
-        return id == null ? null : BuildableStructureRegistry.SERVER.get(id);
+        // a generated machine from the tool's settings, or a file; with the tool's variant picks
+        return id == null ? null : io.ticticboom.mods.mm.builder.structure.BuilderStructures.resolve(id, tool,
+                BuildableStructureRegistry.SERVER, io.ticticboom.mods.mm.builder.structure.variant.VariantRules.SERVER);
     }
 
     public static Result prepare(Level level, Player player, ItemStack tool, BlockPos clickedPos, Direction clickedFace) {
@@ -146,6 +148,10 @@ public final class ToolBuilds {
             var plan = AssemblyPlanner.planCompletion(level, structure, controller.getBlockPos(), ToolData.tiers(tool), source.snapshot());
             if (plan == null) {
                 return Result.error(Component.translatable("message.mm.assemble.already"));
+            }
+            var obstructed = AssemblyPlanner.obstructions(level, plan);
+            if (!obstructed.isEmpty()) {
+                return Result.error(StructurePasteUtil.obstructionMessage("message.mm.tool.obstructed", obstructed));
             }
             return startable(level, player, tool, source, new Prepared(controller.getBlockPos(), plan, source, perBlockFe));
         }

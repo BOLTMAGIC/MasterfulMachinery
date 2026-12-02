@@ -86,8 +86,8 @@ public final class AssemblyJobs {
         }
     }
 
-    /** A dismantle paired with the sink its blocks go into. */
-    private record Dismantle(DismantleJob job, ItemSink sink) implements Running {
+    /** A dismantle paired with the sink its blocks go into, at the tool's build speed ({@code mode}). */
+    private record Dismantle(DismantleJob job, ItemSink sink, io.ticticboom.mods.mm.tool.ToolBuildMode mode) implements Running {
         public ServerLevel level() {
             return job.level;
         }
@@ -101,7 +101,7 @@ public final class AssemblyJobs {
         }
 
         public boolean tick(ServerPlayer player, int budget) {
-            return tickDismantle(player, job, sink, budget);
+            return tickDismantle(player, job, sink, mode.budget(budget));
         }
 
         public Component summary() {
@@ -187,12 +187,18 @@ public final class AssemblyJobs {
         return true;
     }
 
-    /** Starts a dismantle; false when the player already runs a job. */
+    /** Starts a dismantle at the usual pace; false when the player already runs a job. */
     public static boolean startDismantle(ServerPlayer player, DismantleJob job, ItemSink sink) {
+        return startDismantle(player, job, sink, io.ticticboom.mods.mm.tool.ToolBuildMode.SEQUENTIAL);
+    }
+
+    /** Starts a dismantle; INSTANT breaks it all in one tick. False when the player already runs a job. */
+    public static boolean startDismantle(ServerPlayer player, DismantleJob job, ItemSink sink,
+                                         io.ticticboom.mods.mm.tool.ToolBuildMode mode) {
         if (JOBS.containsKey(player.getUUID())) {
             return false;
         }
-        JOBS.put(player.getUUID(), new Dismantle(job, sink));
+        JOBS.put(player.getUUID(), new Dismantle(job, sink, mode));
         return true;
     }
 

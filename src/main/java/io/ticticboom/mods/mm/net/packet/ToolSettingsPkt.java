@@ -25,7 +25,7 @@ import java.util.function.Supplier;
  * and instant-build options ({@code value} nonzero = on), or forget the bound network, on the held tool.
  */
 public record ToolSettingsPkt(Action action, String key, int value) {
-    public enum Action { SELECT_STRUCTURE, SET_TIER, SET_USE_ME, SET_AUTOCRAFT, FORGET_NETWORK, SET_INSTANT_BUILD }
+    public enum Action { SELECT_STRUCTURE, SET_TIER, SET_USE_ME, SET_AUTOCRAFT, FORGET_NETWORK, SET_INSTANT_BUILD, SET_VARIANT, SET_PARAM }
 
     /** {@link Action#SELECT_STRUCTURE} value for another mod's structure; 0 selects an MM structure. */
     public static final int BUILDER_STRUCTURE = 1;
@@ -61,7 +61,8 @@ public record ToolSettingsPkt(Action action, String key, int value) {
      */
     public static boolean apply(ServerPlayer player, @Nullable ItemStack tool, Action action, String key, int value) {
         if (!apply(tool, action, key, value, StructureManager.STRUCTURES::containsKey,
-                id -> BuildableStructureRegistry.SERVER.get(id) != null, PortTiers.registeredMaxTiers())) {
+                id -> io.ticticboom.mods.mm.builder.structure.BuilderStructures.exists(id, BuildableStructureRegistry.SERVER),
+                PortTiers.registeredMaxTiers())) {
             return false;
         }
         if (action == Action.FORGET_NETWORK || (action == Action.SET_AUTOCRAFT && value == 0)) {
@@ -135,6 +136,32 @@ public record ToolSettingsPkt(Action action, String key, int value) {
             }
             case FORGET_NETWORK -> {
                 ToolData.setNetwork(tool, null);
+                return true;
+            }
+            case SET_PARAM -> {
+                // key = "structure|setting", value = the setting's value (checked against the machine's setting)
+                String[] parts = key.split("\\|", -1);
+                if (parts.length != 2) return false;
+                ResourceLocation structure = ResourceLocation.tryParse(parts[0]);
+                var machine = structure == null ? null : io.ticticboom.mods.mm.builder.structure.generated.GeneratedStructures.get(structure);
+                if (machine == null) return false;
+                for (var param : machine.generator().params()) {
+                    if (!param.key().equals(parts[1])) continue;
+                    if (param.value(java.util.Map.of(parts[1], value)) != value) return false;
+                    ToolData.setParam(tool, structure, parts[1], value);
+                    return true;
+                }
+                return false;
+            }
+            case SET_VARIANT -> {
+                // key = "structure|category|block" (block empty = none), value = count (-1 = share the slots)
+                String[] parts = key.split("\\|", -1);
+                if (parts.length != 3 || parts[1].isEmpty() || parts[1].length() > 64) return false;
+                ResourceLocation structure = ResourceLocation.tryParse(parts[0]);
+                ResourceLocation block = parts[2].isEmpty() ? null : ResourceLocation.tryParse(parts[2]);
+                if (structure == null || (!parts[2].isEmpty() && block == null)) return false;
+                if (value < io.ticticboom.mods.mm.builder.structure.variant.VariantDistribution.AUTO || value > 64) return false;
+                ToolData.setVariant(tool, structure, parts[1], block, value);
                 return true;
             }
         }

@@ -187,7 +187,7 @@ public final class StructureCategories extends SavedData {
 
     private static boolean knownStructure(String key) {
         ResourceLocation id = ResourceLocation.tryParse(key.substring(key.indexOf('|') + 1));
-        return key.startsWith("builder|") ? BuildableStructureRegistry.SERVER.get(id) != null
+        return key.startsWith("builder|") ? id != null && io.ticticboom.mods.mm.builder.structure.BuilderStructures.exists(id, BuildableStructureRegistry.SERVER)
                 : StructureManager.STRUCTURES.containsKey(id);
     }
 }

@@ -89,6 +89,29 @@ public final class AssemblyPlanner {
         return plan(model, controllerPos, rotation, prefs, available);
     }
 
+    /**
+     * The planned positions an assembly could not fill without breaking something, so it should not start at all:
+     * outside the world, or holding a block that is neither air, replaceable (grass, snow), the wanted block, another
+     * block the piece accepts, nor an MM port or helper (Input Gateway / Pattern Port) the structure check may take.
+     */
+    public static List<BlockPos> obstructions(Level level, Plan plan) {
+        var obstructed = new ArrayList<BlockPos>();
+        for (Planned step : plan.steps()) {
+            if (!isFree(level, step)) obstructed.add(step.pos());
+        }
+        return List.copyOf(obstructed);
+    }
+
+    private static boolean isFree(Level level, Planned step) {
+        if (!io.ticticboom.mods.mm.tool.ToolTarget.usablePosition(level, step.pos())) return false;
+        BlockState existing = level.getBlockState(step.pos());
+        return existing.isAir() || existing.canBeReplaced()
+                || existing.is(step.state().getBlock()) || step.accepted().contains(existing.getBlock())
+                || existing.getBlock() instanceof io.ticticboom.mods.mm.port.IPortBlock
+                || existing.is(io.ticticboom.mods.mm.setup.MMRegisters.INPUT_GATEWAY.get())
+                || existing.is(io.ticticboom.mods.mm.setup.MMRegisters.PATTERN_PORT.get());
+    }
+
     public static Plan plan(StructureModel model, BlockPos controllerPos, Rotation rotation, TierPrefs prefs, Predicate<Block> available) {
         var steps = new ArrayList<Planned>();
         int unavailable = 0;

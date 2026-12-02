@@ -1,0 +1,50 @@
+{
+  "structures": [
+    "mm:voidminer/voidminer_tier*"
+  ],
+  "slot": "voidminers:null_modifier",
+  "categories": [
+    {
+      "name": "mm.variant.item",
+      "blocks": [
+        "voidminers:rubetine_item_modifier",
+        "voidminers:aurantium_item_modifier",
+        "voidminers:citrinetine_item_modifier",
+        "voidminers:verdium_item_modifier",
+        "voidminers:azurine_item_modifier",
+        "voidminers:caerium_item_modifier",
+        "voidminers:amethystine_item_modifier",
+        "voidminers:rosarium_item_modifier",
+        "voidminers:ultimate_item_modifier"
+      ]
+    },
+    {
+      "name": "mm.variant.energy",
+      "blocks": [
+        "voidminers:rubetine_energy_modifier",
+        "voidminers:aurantium_energy_modifier",
+        "voidminers:citrinetine_energy_modifier",
+        "voidminers:verdium_energy_modifier",
+        "voidminers:azurine_energy_modifier",
+        "voidminers:caerium_energy_modifier",
+        "voidminers:amethystine_energy_modifier",
+        "voidminers:rosarium_energy_modifier",
+        "voidminers:ultimate_energy_modifier"
+      ]
+    },
+    {
+      "name": "mm.variant.speed",
+      "blocks": [
+        "voidminers:rubetine_speed_modifier",
+        "voidminers:aurantium_speed_modifier",
+        "voidminers:citrinetine_speed_modifier",
+        "voidminers:verdium_speed_modifier",
+        "voidminers:azurine_speed_modifier",
+        "voidminers:caerium_speed_modifier",
+        "voidminers:amethystine_speed_modifier",
+        "voidminers:rosarium_speed_modifier",
+        "voidminers:ultimate_speed_modifier"
+      ]
+    }
+  ]
+}

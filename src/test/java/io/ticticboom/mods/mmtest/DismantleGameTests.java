@@ -85,6 +85,36 @@ public class DismantleGameTests {
     }
 
     @GameTest(template = TEMPLATE)
+    public static void instantDismantleFinishesInOneTick(GameTestHelper helper) {
+        BlockPos controller = buildMachine(helper);
+        helper.startSequence().thenWaitUntil(() -> expectFormed(helper, controller)).thenExecute(() -> {
+            Player player = helper.makeMockPlayer();
+            ItemStack tool = tool(player);
+            // the tool's "instant" setting covers dismantling as well as building
+            ToolData.setInstantBuild(tool, true);
+            ToolDismantles.Prepared prepared = prepare(helper, player, tool, controller);
+            DismantleJob job = prepared.job(helper.getLevel());
+            int budget = ToolDismantles.mode(tool).budget(1);
+            check(helper, AssemblyJobs.tickDismantle(player, job, prepared.sink(), budget), "an instant dismantle should finish in one tick");
+            check(helper, job.removed() == 4, "expected 4 removed in one tick, got " + job.removed());
+        }).thenSucceed();
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void normalDismantleKeepsItsPace(GameTestHelper helper) {
+        BlockPos controller = buildMachine(helper);
+        helper.startSequence().thenWaitUntil(() -> expectFormed(helper, controller)).thenExecute(() -> {
+            Player player = helper.makeMockPlayer();
+            ItemStack tool = tool(player);
+            ToolDismantles.Prepared prepared = prepare(helper, player, tool, controller);
+            DismantleJob job = prepared.job(helper.getLevel());
+            int budget = ToolDismantles.mode(tool).budget(1);
+            check(helper, !AssemblyJobs.tickDismantle(player, job, prepared.sink(), budget), "without instant, one block per tick");
+            check(helper, job.removed() == 1, "expected 1 removed after one tick, got " + job.removed());
+        }).thenSucceed();
+    }
+
+    @GameTest(template = TEMPLATE)
     public static void dismantlePortDropsContents(GameTestHelper helper) {
         BlockPos controller = buildMachine(helper);
         BlockPos portPos = controller.offset(FLEX);

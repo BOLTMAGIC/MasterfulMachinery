@@ -1,16 +1,21 @@
 package io.ticticboom.mods.mm.client.tool;
 
 import io.ticticboom.mods.mm.Ref;
+import io.ticticboom.mods.mm.builder.AssemblyPlanner;
 import io.ticticboom.mods.mm.builder.TierPrefs;
 import io.ticticboom.mods.mm.builder.structure.BuildableStructure;
 import io.ticticboom.mods.mm.builder.structure.BuildableStructureRegistry;
-import io.ticticboom.mods.mm.client.builder.StructureTierRows;
 import io.ticticboom.mods.mm.client.config.MMConfigScreen;
-import io.ticticboom.mods.mm.client.gui.util.GuiPos;
+import io.ticticboom.mods.mm.client.tool.page.DetailPage;
+import io.ticticboom.mods.mm.client.tool.page.GalleryModel;
+import io.ticticboom.mods.mm.client.tool.page.StructureFamilies;
+import io.ticticboom.mods.mm.client.tool.page.GalleryPage;
+import io.ticticboom.mods.mm.client.tool.page.Selection;
+import io.ticticboom.mods.mm.client.tool.page.StorePage;
+import io.ticticboom.mods.mm.client.tool.page.ToolGui;
 import io.ticticboom.mods.mm.client.structure.GuiStructureRenderer;
 import io.ticticboom.mods.mm.client.util.CountFormat;
 import io.ticticboom.mods.mm.client.util.TextRenderUtil;
-import io.ticticboom.mods.mm.config.MMConfigSetup;
 import io.ticticboom.mods.mm.net.MMNetwork;
 import io.ticticboom.mods.mm.net.packet.ToolSettingsPkt;
 import io.ticticboom.mods.mm.net.packet.HelperSlotEditPkt;
@@ -19,12 +24,10 @@ import io.ticticboom.mods.mm.structure.HelperSlotOverrides;
 import io.ticticboom.mods.mm.structure.layout.StructureKeyChar;
 import io.ticticboom.mods.mm.structure.layout.StructureLayout;
 import io.ticticboom.mods.mm.structure.layout.StructureLayoutPiece;
-import io.ticticboom.mods.mm.networklink.NetworkLink;
 import io.ticticboom.mods.mm.structure.StructureManager;
 import io.ticticboom.mods.mm.structure.StructureModel;
 import io.ticticboom.mods.mm.tool.MultiblockToolMenu;
 import io.ticticboom.mods.mm.tool.ToolData;
-import io.ticticboom.mods.mm.tool.ToolEnergy;
 import io.ticticboom.mods.mm.tool.ToolSlot;
 import io.ticticboom.mods.mm.tool.StructureCategories;
 import net.minecraft.ChatFormatting;
@@ -34,10 +37,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.core.Vec3i;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
@@ -47,7 +47,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Vector3i;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -55,16 +54,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The Multiblock Tool's screen, sized to the window like the controller's big screen. Top: the Structures tab (a
- * searchable structure list on the left, a 3D preview with a layer selector on the right and an info line under it)
- * or the Settings tab (preferred port tiers). Bottom: the tool's 54-slot store with its FE bar, and the player
- * inventory. The two tabs hang on the window's right edge.
+ * The Multiblock Tool's screen, sized to the window like the controller's big screen, with its tabs on the right edge.
+ * Structures: a gallery of cards ({@link GalleryPage}) or one structure's detail page ({@link DetailPage}). Settings:
+ * preferred port tiers and the build options. Store: the tool's 54-slot store, its FE bar and the player inventory
+ * ({@link StorePage}) - the only tab that shows slots. Config, and Admin for operators.
  */
 public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockToolMenu> {
     private static final int MIN_WIDTH = 378;
     private static final int MIN_HEIGHT = 240;
-    private static final int MAX_WIDTH = 520;
-    private static final int MAX_HEIGHT = 400;
+    private static final int MAX_WIDTH = 640;
+    private static final int MAX_HEIGHT = 420;
     private static final int WINDOW_MARGIN = 12;
     // little room above and below: every pixel of height goes to the 3D preview
     private static final int WINDOW_MARGIN_Y = 4;
@@ -73,34 +72,19 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
     // content starts 2px inside the frame
     private static final int INSET = FRAME + 2;
     private static final int TOP = 17;
+    // where a page's own header replaces the window title
+    private static final int HEADER_TOP = 4;
     private static final int GAP = 4;
-    private static final int GREY = 0xFFC6C6C6;
-    private static final int PANEL = 0xFF1C1C1C;
-    private static final int TITLE = 0x404040;
     private static final int TEXT = 0xE0E0E0;
     private static final int LABEL = 0x9A9A9A;
     private static final int ADJUSTED = 0xFFD84D;
 
-    private static final int SLOT = 18;
-    private static final int COLUMNS = 9;
-    private static final int STORE_ROWS = MultiblockToolMenu.STORE_SLOTS / COLUMNS;
-    private static final int GRID_WIDTH = COLUMNS * SLOT;
-    private static final int STORE_HEIGHT = STORE_ROWS * SLOT;
-    private static final int INVENTORY_HEIGHT = 76;
-    private static final int FE_WIDTH = 10;
-    private static final int GALLERY_MIN = 100;
-    private static final int GALLERY_MAX = 140;
-    private static final int SEARCH_HEIGHT = 12;
-    private static final int INFO_HEIGHT = 13;
-    private static final int ME_HEIGHT = 11;
-    private static final int ME_GAP = 2;
-    private static final int LAYER_HEIGHT = 11;
-    private static final int LAYER_ARROW = 9;
     private static final int TAB = 22;
     private static final int TAB_STEP = 24;
+    private static final int OFFSCREEN = -10000;
 
     private enum Tab {
-        STRUCTURES("structures"), MATERIALS("materials"), SETTINGS("settings"), CONFIG("config"), ADMIN("admin");
+        STRUCTURES("structures"), SETTINGS("settings"), STORE("store"), CONFIG("config"), ADMIN("admin");
 
         final ResourceLocation icon;
 
@@ -111,11 +95,14 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
 
     // remembered while the game runs, like the controller's page
     private static Tab tab = Tab.STRUCTURES;
+    // the Structures tab shows the gallery or one structure's detail page
+    private static boolean showDetail;
 
     private final TierPrefs prefs;
-    private final GalleryList gallery;
-    private final ToolMaterialsTab materials;
-    private final ToolMaterialsTab compactMaterials;
+    private final GalleryModel galleryModel;
+    private final GalleryPage gallery;
+    private final StorePage store;
+    private final DetailPage detail;
     private final ToolSettingsTab settings;
     @Nullable
     private StructureModel selected;
@@ -124,9 +111,9 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
     private BuildableStructure selectedBuilder;
     @Nullable
     private GuiStructureRenderer builderRenderer;
-    private StructureTierRows tierRows;
-    // -1: all layers, else a layer from the bottom
-    private int layer = -1;
+    // selectedBuilder with the tool's variant picks applied (Void Miner modifiers…): what gets built and previewed
+    @Nullable
+    private BuildableStructure appliedBuilder;
     private EditBox search;
     private EditBox categoryNameBox;
     private String query = "";
@@ -134,7 +121,7 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
     private int adminScroll;
     private int helperScroll;
     @Nullable
-    private GalleryList.Entry categoryPopupTarget;
+    private GalleryModel.Entry categoryPopupTarget;
     private int categoryPopupX;
     private int categoryPopupY;
     private int categoryPopupScroll;
@@ -142,18 +129,7 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
     private int lastClickY;
 
     // set by init() from the screen size, GUI-relative
-    private int storeTop;
     private int bandBottom;
-    private int inventoryX;
-    private int inventoryY;
-    private int feX;
-    private int compactMaterialsX;
-    private int compactMaterialsWidth;
-    private int galleryWidth;
-    private int previewX;
-    private int previewWidth;
-    private int previewHeight;
-    private int infoY;
 
     public MultiblockToolScreen(MultiblockToolMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
@@ -162,22 +138,31 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
         var id = ToolData.structure(tool);
         this.selected = id == null ? null : StructureManager.STRUCTURES.get(id);
         var builderId = ToolData.builderStructure(tool);
-        this.selectedBuilder = builderId == null ? null : BuildableStructureRegistry.CLIENT.get(builderId);
-        this.builderRenderer = selectedBuilder == null ? null : GuiStructureRenderer.ofBlocks(selectedBuilder.blocks());
-        this.tierRows = new StructureTierRows(selected);
+        this.selectedBuilder = builderId == null ? null : baseBuilder(builderId);
+        refreshApplied();
         // the screen's own font is only set in init()
         var font = Minecraft.getInstance().font;
-        var entries = new ArrayList<GalleryList.Entry>();
+        var entries = new ArrayList<GalleryModel.Entry>();
         for (StructureModel model : StructureManager.STRUCTURES.values()) {
-            entries.add(GalleryList.Entry.of(model));
+            entries.add(GalleryModel.Entry.of(model));
         }
         for (BuildableStructure structure : BuildableStructureRegistry.CLIENT.all()) {
-            entries.add(GalleryList.Entry.of(structure));
+            entries.add(GalleryModel.Entry.of(structure));
         }
-        ResourceLocation selectedId = selected != null ? selected.id() : selectedBuilder != null ? selectedBuilder.id() : null;
-        this.gallery = new GalleryList(font, entries, selectedId, selectedBuilder != null, this::select, this::openCategoryPopup);
-        this.materials = new ToolMaterialsTab(font, menu, prefs, false);
-        this.compactMaterials = new ToolMaterialsTab(font, menu, prefs, true);
+        // machines built to size from settings (Mekanism turbine, boiler, fission reactor), shown at their defaults
+        for (var machine : io.ticticboom.mods.mm.builder.structure.generated.GeneratedStructures.available()) {
+            entries.add(GalleryModel.Entry.of(machine.build(Map.of())));
+        }
+        this.galleryModel = new GalleryModel(entries,
+                (structureId, builder) -> StructureCategories.clientSnapshot().category(structureId, builder));
+        this.gallery = new GalleryPage(font, galleryModel, this::current, this::open, this::openCategoryPopup,
+                this::canManageCategories);
+        // the gallery when nothing is selected (or the selection is gone), else where the player left off
+        if (!hasSelection()) showDetail = false;
+        this.store = new StorePage(font, menu, prefs, this::tool, this::current);
+        this.detail = new DetailPage(font, this::current, this::renderer, new StructureFamilies(galleryModel.all()),
+                this::select, () -> showStructurePage(false), new ToolMaterialsTab(font, menu, prefs, false), prefs,
+                this::setTier, this::tool, this::setVariant, this::setParam);
         this.settings = new ToolSettingsTab(font, prefs, this::setTier, ToolData.useMe(tool), ToolData.autoCraft(tool),
                 ToolData.instantBuild(tool), () -> ToolData.network(tool()) != null, this::toggleUseMe,
                 this::toggleAutoCraft, this::toggleInstantBuild, this::forgetNetwork);
@@ -193,6 +178,16 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
         return selected != null ? selected.getGuiRenderer() : builderRenderer;
     }
 
+    /** The selected structure with its gallery entry; null when nothing is selected. */
+    @Nullable
+    private Selection current() {
+        if (selected != null) return new Selection(GalleryModel.Entry.of(selected), selected, null);
+        // the entry is the file's (so families and the gallery find it), the structure the one with variants applied
+        if (selectedBuilder != null) return new Selection(GalleryModel.Entry.of(selectedBuilder), null,
+                appliedBuilder != null ? appliedBuilder : selectedBuilder);
+        return null;
+    }
+
     private boolean hasSelection() {
         return selected != null || selectedBuilder != null;
     }
@@ -203,28 +198,28 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
 
     @Override
     protected void init() {
-        this.imageWidth = Mth.clamp(this.width - 2 * WINDOW_MARGIN - TAB, MIN_WIDTH, MAX_WIDTH);
-        this.imageHeight = Mth.clamp(this.height - 2 * WINDOW_MARGIN_Y, MIN_HEIGHT, MAX_HEIGHT);
+        if (tab == Tab.STORE) {
+            // the store gets a compact window of its own size, like a chest, instead of a big empty one
+            this.imageWidth = 2 * INSET + StorePage.preferredWidth();
+            this.imageHeight = HEADER_TOP + StorePage.preferredHeight() + FRAME_BOTTOM + 1;
+        } else {
+            this.imageWidth = Mth.clamp(this.width - 2 * WINDOW_MARGIN - TAB, MIN_WIDTH, MAX_WIDTH);
+            this.imageHeight = Mth.clamp(this.height - 2 * WINDOW_MARGIN_Y, MIN_HEIGHT, MAX_HEIGHT);
+        }
         super.init();
         // centre the window together with the tabs hanging on its right edge
         this.leftPos = (this.width - this.imageWidth - TAB) / 2;
 
-        storeTop = imageHeight - FRAME_BOTTOM - STORE_HEIGHT;
-        inventoryX = imageWidth - INSET - GRID_WIDTH;
-        inventoryY = imageHeight - FRAME_BOTTOM - INVENTORY_HEIGHT;
-        feX = INSET + GRID_WIDTH + GAP;
-        compactMaterialsX = feX + FE_WIDTH + GAP;
-        compactMaterialsWidth = inventoryX - GAP - compactMaterialsX;
-        // no store / inventory labels (hover an empty store slot for its name): the band ends just above the slots
-        bandBottom = storeTop - 3;
-        galleryWidth = Mth.clamp((imageWidth - 2 * INSET) * 3 / 10, GALLERY_MIN, GALLERY_MAX);
-        previewX = INSET + galleryWidth + GAP;
-        previewWidth = imageWidth - INSET - previewX;
-        infoY = bandBottom - INFO_HEIGHT;
-        previewHeight = infoY - 3 - TOP;
+        // the store and inventory have a tab of their own: every page reaches down to the frame
+        bandBottom = imageHeight - FRAME_BOTTOM - 1;
+        // these two pages put their own header (back / name / tiers, or selection / missing) in the title row
+        detail.setBounds(this.leftPos + INSET, this.topPos + HEADER_TOP, imageWidth - 2 * INSET, bandBottom - HEADER_TOP);
+        store.setBounds(this.leftPos + INSET, this.topPos + HEADER_TOP, imageWidth - 2 * INSET, bandBottom - HEADER_TOP);
         placeSlots();
 
-        search = new EditBox(this.font, this.leftPos + INSET + 3, this.topPos + TOP + 3, galleryWidth - 6, SEARCH_HEIGHT,
+        gallery.setBounds(this.leftPos + INSET, this.topPos + TOP, imageWidth - 2 * INSET, bandBottom - TOP);
+        Rect2i searchArea = gallery.searchArea();
+        search = new EditBox(this.font, searchArea.getX(), searchArea.getY(), searchArea.getWidth(), searchArea.getHeight(),
                 Component.translatable("gui.mm.tool.search"));
         search.setHint(Component.translatable("gui.mm.tool.search").withStyle(ChatFormatting.DARK_GRAY));
         search.setMaxLength(64);
@@ -233,7 +228,8 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
             query = text;
             gallery.setQuery(text);
         });
-        search.visible = tab == Tab.STRUCTURES;
+        search.setBordered(false);
+        search.visible = searchVisible();
         addRenderableWidget(search);
 
         int adminX = this.leftPos + INSET + 4;
@@ -245,49 +241,34 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
         categoryNameBox.visible = tab == Tab.ADMIN && canManageCategories();
         addRenderableWidget(categoryNameBox);
 
-        int listTop = TOP + 3 + SEARCH_HEIGHT + 3;
-        gallery.setBounds(this.leftPos + INSET + 2, this.topPos + listTop, galleryWidth - 4, bandBottom - 2 - listTop);
         gallery.showSelected();
-        materials.setBounds(this.leftPos + INSET + 2, this.topPos + TOP + 2, imageWidth - 2 * INSET - 4, bandBottom - TOP - 4);
-        compactMaterials.setBounds(this.leftPos + compactMaterialsX + 2, this.topPos + storeTop + 2,
-                compactMaterialsWidth - 4, STORE_HEIGHT - 4);
-        settings.setBounds(this.leftPos + INSET + 2, this.topPos + TOP + 2, imageWidth - 2 * INSET - 4, bandBottom - TOP - 4);
+        settings.setBounds(this.leftPos + INSET, this.topPos + TOP, imageWidth - 2 * INSET, bandBottom - TOP);
     }
 
     /**
-     * Store grid at the bottom left, player inventory at the bottom right, and the off hand (only when the tool is
-     * held there) left of the hotbar. Menu slots: 54 store, 27 main, 9 hotbar, then maybe the off hand.
+     * Slots only show on the Store tab. Elsewhere they stay in the menu (so the server's slot sync is untouched) but
+     * sit far off screen, where they can't be hovered or clicked.
      */
     private void placeSlots() {
-        int store = MultiblockToolMenu.STORE_SLOTS;
-        for (int i = 0; i < store; i++) {
-            menu.moveSlot(i, INSET + 1 + (i % COLUMNS) * SLOT, storeTop + 1 + (i / COLUMNS) * SLOT);
+        if (tab == Tab.STORE) {
+            store.placeSlots(this.leftPos, this.topPos);
+            return;
         }
-        for (int i = 0; i < 36; i++) {
-            int x = inventoryX + 1 + (i % COLUMNS) * SLOT;
-            int y = i < 27 ? inventoryY + 1 + (i / COLUMNS) * SLOT : inventoryY + 59;
-            menu.moveSlot(store + i, x, y);
+        for (int i = 0; i < menu.slots.size(); i++) {
+            menu.moveSlot(i, OFFSCREEN, OFFSCREEN);
         }
-        if (menu.slots.size() > store + 36) {
-            menu.moveSlot(store + 36, offhandX() + 1, inventoryY + 59);
-        }
-    }
-
-    private int offhandX() {
-        return inventoryX - GAP - SLOT;
     }
 
     // ---- selection and settings ----
 
-    private void select(GalleryList.Entry entry) {
+    private void select(GalleryModel.Entry entry) {
         if (entry.structure() instanceof BuildableStructure builder) {
             if (selectedBuilder != null && selectedBuilder.id().equals(builder.id())) {
                 return;
             }
             selected = null;
             selectedBuilder = builder;
-            builderRenderer = GuiStructureRenderer.ofBlocks(builder.blocks());
-            tierRows = new StructureTierRows(null);
+            refreshApplied();
         } else {
             StructureModel structure = (StructureModel) entry.structure();
             if (selected != null && selected.id().equals(structure.id())) {
@@ -296,14 +277,82 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
             selected = structure;
             selectedBuilder = null;
             builderRenderer = null;
-            tierRows = new StructureTierRows(structure);
         }
-        layer = -1;
         //noinspection DataFlowIssue - a structure was just selected
         renderer().resetTransforms();
         playClick();
         MMNetwork.INSTANCE.sendToServer(new ToolSettingsPkt(ToolSettingsPkt.Action.SELECT_STRUCTURE, entry.id().toString(),
                 entry.builder() ? ToolSettingsPkt.BUILDER_STRUCTURE : 0));
+    }
+
+    /** A builder structure as listed in the gallery: its file, or a generated machine at its default settings. */
+    @Nullable
+    private static BuildableStructure baseBuilder(ResourceLocation id) {
+        var machine = io.ticticboom.mods.mm.builder.structure.generated.GeneratedStructures.get(id);
+        return machine != null ? machine.build(Map.of()) : BuildableStructureRegistry.CLIENT.get(id);
+    }
+
+    /** A setting of a generated machine: written to the held tool at once, then to the server's copy. */
+    private void setParam(String key, int value) {
+        if (selectedBuilder == null) return;
+        ResourceLocation id = selectedBuilder.id();
+        ToolData.setParam(tool(), id, key, value);
+        MMNetwork.INSTANCE.sendToServer(new ToolSettingsPkt(ToolSettingsPkt.Action.SET_PARAM, id + "|" + key, value));
+        refreshApplied();
+    }
+
+    /** Applies the tool's variant picks to the selected builder structure and makes its preview again. */
+    private void refreshApplied() {
+        if (selectedBuilder == null) {
+            appliedBuilder = null;
+            builderRenderer = null;
+            return;
+        }
+        BuildableStructure resolved = io.ticticboom.mods.mm.builder.structure.BuilderStructures.resolve(selectedBuilder.id(), tool(),
+                BuildableStructureRegistry.CLIENT, io.ticticboom.mods.mm.builder.structure.variant.VariantRules.CLIENT);
+        appliedBuilder = resolved != null ? resolved : selectedBuilder;
+        builderRenderer = GuiStructureRenderer.ofBlocks(appliedBuilder.blocks());
+    }
+
+    /** A pick on the Variants sub-tab: written to the held tool at once, then to the server's copy. */
+    private void setVariant(String category, @Nullable ResourceLocation block, int count) {
+        if (selectedBuilder == null) return;
+        ResourceLocation id = selectedBuilder.id();
+        ToolData.setVariant(tool(), id, category, block, count);
+        MMNetwork.INSTANCE.sendToServer(new ToolSettingsPkt(ToolSettingsPkt.Action.SET_VARIANT,
+                id + "|" + category + "|" + (block == null ? "" : block.toString()), count));
+        refreshApplied();
+    }
+
+    /** A gallery card was clicked: select its structure and show its detail page. */
+    private void open(GalleryModel.Entry entry) {
+        select(entry);
+        showStructurePage(true);
+    }
+
+    private void showStructurePage(boolean detail) {
+        showDetail = detail && hasSelection();
+        search.visible = searchVisible();
+        if (!search.visible) unfocusSearch();
+        if (!showDetail) gallery.showSelected();
+    }
+
+    /**
+     * Drops a selection a datapack reload took away (the registry no longer holds that very structure), and falls back
+     * to the gallery when the detail page has nothing left to show.
+     */
+    private void validateSelection() {
+        if (selected != null && StructureManager.STRUCTURES.get(selected.id()) != selected) selected = null;
+        if (selectedBuilder != null && io.ticticboom.mods.mm.builder.structure.generated.GeneratedStructures.get(selectedBuilder.id()) == null
+                && BuildableStructureRegistry.CLIENT.get(selectedBuilder.id()) != selectedBuilder) {
+            selectedBuilder = null;
+            refreshApplied();
+        }
+        if (showDetail && !hasSelection()) showStructurePage(false);
+    }
+
+    private boolean searchVisible() {
+        return tab == Tab.STRUCTURES && !showDetail;
     }
 
     private void setTier(String key, int tier) {
@@ -345,11 +394,19 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
             return;
         }
         categoryPopupTarget = null;
+        boolean resize = (tab == Tab.STORE) != (next == Tab.STORE);
         tab = next;
-        search.visible = tab == Tab.STRUCTURES;
+        if (resize) {
+            // the Store tab has its own window size: lay everything out again (the carried stack stays)
+            this.init(this.minecraft, this.width, this.height);
+            playClick();
+            return;
+        }
+        placeSlots();
+        search.visible = searchVisible();
         categoryNameBox.visible = tab == Tab.ADMIN;
         if (tab != Tab.ADMIN) unfocusCategoryName();
-        if (tab != Tab.STRUCTURES) {
+        if (!search.visible) {
             unfocusSearch();
         }
         playClick();
@@ -374,54 +431,30 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
     @Override
     protected void renderBg(@NotNull GuiGraphics gfx, float partialTick, int mouseX, int mouseY) {
         if (tab == Tab.ADMIN && !canManageCategories()) switchTab(Tab.STRUCTURES);
+        validateSelection();
         int x = this.leftPos;
         int y = this.topPos;
-        var texture = Ref.UiTextures.GUI_LARGE;
-        // MM's large GUI frame at this size, with a plain grey middle (as the controller's big screen)
-        gfx.blitNineSlicedSized(texture, x, y, imageWidth, imageHeight, FRAME, FRAME, FRAME, FRAME_BOTTOM, 174, 222, 0, 0, 256, 256);
-        gfx.fill(x + FRAME, y + FRAME, x + imageWidth - FRAME, y + imageHeight - FRAME_BOTTOM, GREY);
+        ToolGui.drawWindow(gfx, x, y, imageWidth, imageHeight);
         drawTabs(gfx, mouseX, mouseY);
 
-        if (tab == Tab.STRUCTURES) {
-            drawPanel(gfx, x + INSET, y + TOP, galleryWidth, bandBottom - TOP);
-            gallery.render(gfx, mouseX, mouseY);
-            drawPanel(gfx, x + previewX, y + TOP, previewWidth, previewHeight);
-            drawPreview(gfx, mouseX, mouseY);
-            drawPanel(gfx, x + previewX, y + infoY, previewWidth, INFO_HEIGHT);
-            drawInfo(gfx);
-            if (compactMaterialsVisible()) {
-                drawPanel(gfx, x + compactMaterialsX, y + storeTop, compactMaterialsWidth, STORE_HEIGHT);
-                compactMaterials.render(gfx, selected, selectedBuilder);
-            }
-        } else if (tab == Tab.MATERIALS) {
-            drawPanel(gfx, x + INSET, y + TOP, imageWidth - 2 * INSET, bandBottom - TOP);
-            materials.render(gfx, selected, selectedBuilder);
+        if (tab == Tab.STRUCTURES && !showDetail) {
+            gallery.render(gfx, mouseX, mouseY, partialTick);
+        } else if (tab == Tab.STRUCTURES) {
+            detail.render(gfx, mouseX, mouseY, partialTick);
+        } else if (tab == Tab.STORE) {
+            store.render(gfx, mouseX, mouseY, partialTick);
         } else if (tab == Tab.ADMIN) {
             drawPanel(gfx, x + INSET, y + TOP, imageWidth - 2 * INSET, bandBottom - TOP);
             drawCategoryAdmin(gfx, mouseX, mouseY);
         } else {
-            drawPanel(gfx, x + INSET, y + TOP, imageWidth - 2 * INSET, bandBottom - TOP);
+            // the Settings tab draws its own cards
             settings.render(gfx, mouseX, mouseY);
-        }
-        drawMeStatus(gfx);
-
-        // store slots, then the FE bar beside them
-        for (int i = 0; i < MultiblockToolMenu.STORE_SLOTS; i++) {
-            gfx.blit(Ref.UiTextures.SLOT_PARTS, x + INSET + (i % COLUMNS) * SLOT, y + storeTop + (i / COLUMNS) * SLOT, 0, 26, SLOT, SLOT);
-        }
-        drawEnergy(gfx);
-        // the player inventory, as drawn in MM's texture
-        gfx.blit(texture, x + inventoryX, y + inventoryY, 6, 139, GRID_WIDTH, INVENTORY_HEIGHT);
-        if (menu.slots.size() > MultiblockToolMenu.STORE_SLOTS + 36) {
-            gfx.blit(Ref.UiTextures.SLOT_PARTS, x + offhandX(), y + inventoryY + 58, 0, 26, SLOT, SLOT);
         }
         if (tab == Tab.STRUCTURES && categoryPopupTarget != null) drawCategoryPopup(gfx, mouseX, mouseY);
     }
 
-    /** A dark screen panel: its edges from MM's texture, a plain middle. */
     private static void drawPanel(GuiGraphics gfx, int x, int y, int width, int height) {
-        gfx.blitNineSlicedSized(Ref.UiTextures.GUI_LARGE, x, y, width, height, 2, 2, 2, 2, 162, 121, 6, 6, 256, 256);
-        gfx.fill(x + 2, y + 2, x + width - 2, y + height - 2, PANEL);
+        ToolGui.drawPanel(gfx, x, y, width, height);
     }
 
     private boolean canManageCategories() {
@@ -495,24 +528,46 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
 
     private int helperButtonsX() { return helperX() + helperWidth() - 100; }
 
+    private static final int HELPER_ROW = 18;
+
+    /** What the column is for, wrapped to its width. */
+    private List<net.minecraft.util.FormattedCharSequence> helperHelp() {
+        return this.font.split(Component.translatable("gui.mm.tool.admin.helpers.help"), helperWidth());
+    }
+
+    private int helperStatusY() { return topPos + TOP + 15 + helperHelp().size() * 9 + 3; }
+    private int helperButtonY() { return helperStatusY() + 12; }
+    private int helperListTop() { return helperButtonY() + 16; }
+
+    /** The block a key stands for, as the builder would place it; null for pieces without one. */
+    @Nullable
+    private Block helperBlock(StructureLayoutPiece piece) {
+        return AssemblyPlanner.chooseBlock(piece.piece(), prefs, block -> true);
+    }
+
     private void drawHelperAdmin(GuiGraphics gfx, int mouseX, int mouseY) {
         int x = helperX();
         int width = helperWidth();
-        drawClipped(gfx, Component.translatable("gui.mm.tool.admin.helpers.title"), x, topPos + TOP + 4, width, TEXT);
+        drawClipped(gfx, Component.translatable("gui.mm.tool.admin.helpers.title"), x, topPos + TOP + 4, width, ToolGui.ACCENT);
+        int helpY = topPos + TOP + 15;
+        for (var line : helperHelp()) {
+            gfx.drawString(this.font, line, x, helpY, LABEL, false);
+            helpY += 9;
+        }
         if (selected == null) {
-            drawClipped(gfx, Component.translatable("gui.mm.tool.admin.helpers.select"), x, topPos + TOP + 15, width, LABEL);
+            drawClipped(gfx, Component.translatable("gui.mm.tool.admin.helpers.select"), x, helperStatusY(), width, TEXT);
             return;
         }
         boolean admin = HelperSlotOverrides.rule(selected.id(), true) != null;
         HelperSlotOverrides.Rule rule = HelperSlotOverrides.effective(selected, true);
         drawClipped(gfx, Component.translatable(admin ? "gui.mm.tool.admin.helpers.source.admin"
-                : "gui.mm.tool.admin.helpers.source.structure"), x, topPos + TOP + 15, width, admin ? ADJUSTED : LABEL);
+                : "gui.mm.tool.admin.helpers.source.structure"), x, helperStatusY(), width, admin ? ADJUSTED : LABEL);
 
         // Max: [-] n [+]  [Reset]
-        int y = adminButtonY();
+        int y = helperButtonY();
         Component max = rule.maxHelpers() < 0 ? Component.translatable("gui.mm.tool.admin.helpers.no_limit")
                 : Component.literal(String.valueOf(rule.maxHelpers()));
-        drawClipped(gfx, Component.translatable("gui.mm.tool.admin.helpers.max"), x, y + 2, width - 104, LABEL);
+        drawClipped(gfx, Component.translatable("gui.mm.tool.admin.helpers.max"), x, y + 2, width - 104, TEXT);
         int bx = helperButtonsX();
         drawSmallButton(gfx, bx, y, 12, Component.literal("-"), mouseX, mouseY);
         int textWidth = this.font.width(max);
@@ -520,32 +575,36 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
         drawSmallButton(gfx, bx + 46, y, 12, Component.literal("+"), mouseX, mouseY);
         drawSmallButton(gfx, bx + 62, y, 38, Component.translatable("gui.mm.tool.admin.helpers.reset"), mouseX, mouseY);
 
+        // one row per block: its icon and name, green when a helper may take its place
         List<Map.Entry<Character, StructureLayoutPiece>> pieces = helperPieces();
-        int listTop = adminListTop();
+        int listTop = helperListTop();
         int listBottom = adminListBottom();
-        helperScroll = Mth.clamp(helperScroll, 0, Math.max(0, pieces.size() * 12 - (listBottom - listTop)));
+        helperScroll = Mth.clamp(helperScroll, 0, Math.max(0, pieces.size() * HELPER_ROW - (listBottom - listTop)));
         gfx.enableScissor(x, listTop, x + width, listBottom);
         for (int i = 0; i < pieces.size(); i++) {
-            int rowY = listTop + i * 12 - helperScroll;
-            if (rowY + 12 <= listTop || rowY >= listBottom) continue;
+            int rowY = listTop + i * HELPER_ROW - helperScroll;
+            if (rowY + HELPER_ROW <= listTop || rowY >= listBottom) continue;
             char key = pieces.get(i).getKey();
             boolean allowed = rule.keys().contains(key);
-            if (mouseX >= x && mouseX < x + width && mouseY >= rowY && mouseY < rowY + 12) {
-                gfx.fill(x, rowY, x + width, rowY + 11, 0xFF2E3A52);
+            if (ToolGui.inside(mouseX, mouseY, x, rowY, width, HELPER_ROW)) {
+                gfx.fill(x, rowY, x + width, rowY + HELPER_ROW, ToolGui.HOVER);
             }
-            Component name = pieces.get(i).getValue().piece().createDisplayComponent();
-            drawClipped(gfx, Component.literal((allowed ? "✓ " : "✗ ") + key + "  ").append(name), x + 3, rowY + 2,
-                    width - 6, allowed ? 0xFF55D76A : LABEL);
+            Block block = helperBlock(pieces.get(i).getValue());
+            int textX = x + 3;
+            gfx.drawString(this.font, allowed ? "✓" : "✗", textX, rowY + 5, allowed ? 0xFF55D76A : 0xFFFF5555, false);
+            textX += 10;
+            if (block != null && !block.asItem().getDefaultInstance().isEmpty()) {
+                gfx.renderItem(block.asItem().getDefaultInstance(), textX, rowY + 1);
+                textX += 19;
+            }
+            Component name = block != null ? block.getName() : pieces.get(i).getValue().piece().createDisplayComponent();
+            drawClipped(gfx, name, textX, rowY + 5, x + width - textX - 3, allowed ? TEXT : LABEL);
         }
         gfx.disableScissor();
     }
 
     private void drawSmallButton(GuiGraphics gfx, int x, int y, int width, Component text, int mouseX, int mouseY) {
-        boolean hovered = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + 12;
-        gfx.blitNineSlicedSized(hovered ? Ref.UiTextures.BUTTON_PRESSED : Ref.UiTextures.BUTTON_ACTIVE,
-                x, y, width, 12, 2, 2, 2, 2, 16, 16, 0, 0, 16, 16);
-        int textWidth = Math.min(this.font.width(text), width - 4);
-        drawClipped(gfx, text, x + (width - textWidth) / 2, y + 2, width - 4, TEXT);
+        ToolGui.drawButton(gfx, this.font, x, y, width, text, ToolGui.inside(mouseX, mouseY, x, y, width, 12), false);
     }
 
     private boolean helperMouseClicked(double mouseX, double mouseY) {
@@ -554,7 +613,7 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
         if (mouseX < x || mouseX >= x + width) return false;
         if (selected == null) return true;
         HelperSlotOverrides.Rule rule = HelperSlotOverrides.effective(selected, true);
-        int y = adminButtonY();
+        int y = helperButtonY();
         if (mouseY >= y && mouseY < y + 12) {
             int bx = helperButtonsX();
             if (mouseX >= bx && mouseX < bx + 12) {
@@ -569,8 +628,8 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
             }
             return true;
         }
-        if (mouseY >= adminListTop() && mouseY < adminListBottom()) {
-            int index = ((int) mouseY - adminListTop() + helperScroll) / 12;
+        if (mouseY >= helperListTop() && mouseY < adminListBottom()) {
+            int index = ((int) mouseY - helperListTop() + helperScroll) / HELPER_ROW;
             List<Map.Entry<Character, StructureLayoutPiece>> pieces = helperPieces();
             if (index >= 0 && index < pieces.size()) {
                 sendHelperEdit(HelperSlotOverrides.Action.TOGGLE_KEY, pieces.get(index).getKey(), 0);
@@ -593,7 +652,7 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
         return result;
     }
 
-    private void openCategoryPopup(GalleryList.Entry entry) {
+    private void openCategoryPopup(GalleryModel.Entry entry) {
         if (!canManageCategories()) return;
         categoryPopupTarget = entry;
         categoryPopupScroll = 0;
@@ -638,10 +697,8 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
     }
 
     private void drawAdminButton(GuiGraphics gfx, int x, int y, int width, String key, int mouseX, int mouseY) {
-        boolean hovered = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + 12;
-        gfx.blitNineSlicedSized(hovered ? Ref.UiTextures.BUTTON_PRESSED : Ref.UiTextures.BUTTON_ACTIVE,
-                x, y, width, 12, 2, 2, 2, 2, 16, 16, 0, 0, 16, 16);
-        drawClipped(gfx, Component.translatable(key), x + 3, y + 2, width - 6, TEXT);
+        ToolGui.drawButton(gfx, this.font, x, y, width, Component.translatable(key),
+                ToolGui.inside(mouseX, mouseY, x, y, width, 12), false);
     }
 
     private boolean adminMouseClicked(double mouseX, double mouseY, int button) {
@@ -683,8 +740,8 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
     }
 
     private boolean adminMouseScrolled(double mouseX, double mouseY, double delta) {
-        if (mouseX >= helperX() && mouseX < helperX() + helperWidth() && mouseY >= adminListTop() && mouseY < adminListBottom()) {
-            int max = Math.max(0, helperPieces().size() * 12 - (adminListBottom() - adminListTop()));
+        if (mouseX >= helperX() && mouseX < helperX() + helperWidth() && mouseY >= helperListTop() && mouseY < adminListBottom()) {
+            int max = Math.max(0, helperPieces().size() * HELPER_ROW - (adminListBottom() - helperListTop()));
             helperScroll = Mth.clamp(helperScroll - (int) Math.signum(delta) * 24, 0, max);
             return true;
         }
@@ -700,8 +757,8 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
             if (each == Tab.ADMIN && !canManageCategories()) continue;
             Rect2i area = tabArea(each);
             boolean active = each == tab;
-            var texture = active || area.contains(mouseX, mouseY) ? Ref.UiTextures.BUTTON_PRESSED : Ref.UiTextures.BUTTON_ACTIVE;
-            gfx.blitNineSlicedSized(texture, area.getX(), area.getY(), area.getWidth(), area.getHeight(), 2, 2, 2, 2, 16, 16, 0, 0, 16, 16);
+            ToolGui.drawButton(gfx, this.font, area.getX(), area.getY(), area.getWidth(), area.getHeight(), Component.empty(),
+                    area.contains(mouseX, mouseY), active);
             gfx.blit(each.icon, area.getX() + area.getWidth() - TAB + 3, area.getY() + 3,
                     0, 0, 16, 16, 16, 16);
         }
@@ -740,8 +797,8 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
     @Nullable
     private ToolMaterialsTab activeMaterialsAt(double mouseX, double mouseY) {
         if (categoryPopupTarget != null && isOnCategoryPopup(mouseX, mouseY)) return null;
-        if (tab == Tab.MATERIALS) return materials;
-        if (tab == Tab.STRUCTURES && compactMaterialsVisible()) return compactMaterials;
+        if (tab == Tab.STORE) return store.materials();
+        if (tab == Tab.STRUCTURES && showDetail) return detail.materials();
         return null;
     }
 
@@ -756,242 +813,14 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
         return null;
     }
 
-    /** The 3D view's area on screen, inside the preview panel. */
-    private GuiPos viewport() {
-        return GuiPos.of(this.leftPos + previewX + 2, this.topPos + TOP + 2, previewWidth - 4, previewHeight - 4);
-    }
-
-    private int layerCount() {
-        GuiStructureRenderer renderer = renderer();
-        if (renderer == null) {
-            return 0;
-        }
-        renderer.init();
-        return renderer.getStructureSize().y + 1;
-    }
-
-    private boolean isOnLayerBar(double mouseX, double mouseY) {
-        if (layerCount() < 2) {
-            return false;
-        }
-        GuiPos view = viewport();
-        return mouseX >= view.x() && mouseX < view.x() + view.w() && mouseY >= view.y() + view.h() - LAYER_HEIGHT && mouseY < view.y() + view.h();
-    }
-
-    private boolean isOnView(double mouseX, double mouseY) {
-        GuiPos view = viewport();
-        return mouseX >= view.x() && mouseX < view.x() + view.w() && mouseY >= view.y() && mouseY < view.y() + view.h()
-                && !isOnLayerBar(mouseX, mouseY);
-    }
-
-    /** The structure the same way as the blueprint screen and JEI draw it; this view's layer is applied every frame. */
-    private void drawPreview(GuiGraphics gfx, int mouseX, int mouseY) {
-        GuiPos view = viewport();
-        GuiStructureRenderer renderer = renderer();
-        if (renderer == null) {
-            Component hint = Component.translatable("gui.mm.tool.preview.none");
-            int width = this.font.width(hint);
-            gfx.drawString(this.font, hint, view.x() + (view.w() - width) / 2, view.y() + view.h() / 2 - 4, LABEL, false);
-            return;
-        }
-        gfx.pose().pushPose();
-        gfx.pose().setIdentity();
-        renderer.setViewport(view);
-        renderer.init();
-        renderer.setYSlice(layer >= 0, renderer.getMinBound().y() + layer);
-        renderer.render(gfx, mouseX, mouseY, isOnView(mouseX, mouseY));
-        gfx.pose().popPose();
-        drawLayerBar(gfx, mouseX, mouseY);
-    }
-
-    /** "&lt; All layers &gt;" over the bottom of the view, like the JEI structure view's selector. */
-    private void drawLayerBar(GuiGraphics gfx, int mouseX, int mouseY) {
-        int count = layerCount();
-        if (count < 2) {
-            return;
-        }
-        GuiPos view = viewport();
-        int x = view.x();
-        int y = view.y() + view.h() - LAYER_HEIGHT;
-        int width = view.w();
-        gfx.fill(x, y, x + width, y + LAYER_HEIGHT, 0x80000000);
-        boolean hovered = isOnLayerBar(mouseX, mouseY);
-        gfx.drawString(this.font, "<", x + 2, y + 2, hovered && mouseX < x + LAYER_ARROW ? 0xFFFFFF55 : 0xFFA0A0A0, false);
-        gfx.drawString(this.font, ">", x + width - LAYER_ARROW + 2, y + 2, hovered && mouseX >= x + width - LAYER_ARROW ? 0xFFFFFF55 : 0xFFA0A0A0, false);
-        Component label = layer < 0 ? Component.translatable("jei.mm.structure.layer.all") : Component.translatable("jei.mm.structure.layer", layer + 1, count);
-        String text = this.font.plainSubstrByWidth(label.getString(), width - 2 * LAYER_ARROW);
-        gfx.drawString(this.font, text, x + (width - this.font.width(text)) / 2, y + 2, 0xFFFFFFFF, false);
-    }
-
-    private void stepLayer(int direction) {
-        // all, 0, 1, ... count-1, all
-        int states = layerCount() + 1;
-        layer = Math.floorMod(layer + 1 + direction, states) - 1;
-        playClick();
-    }
-
-    /**
-     * One line: name, size and block count, then the port blocks this structure will get, '*' where the preference is
-     * not taken. Cut short when too long; the tooltip has it all.
-     */
-    private void drawInfo(GuiGraphics gfx) {
-        int x = this.leftPos + previewX + 4;
-        int y = this.topPos + infoY + 3;
-        int width = previewWidth - 8;
-        if (!hasSelection()) {
-            drawClipped(gfx, Component.translatable("tooltip.mm.structure_builder.no_structure"), x, y, width, LABEL);
-            return;
-        }
-        if (selectedBuilder != null) {
-            drawClipped(gfx, builderInfoLine(), x, y, width, TEXT);
-            return;
-        }
-        MutableComponent line = infoLine().copy().withStyle(Style.EMPTY.withColor(TEXT))
-                .append(Component.literal(" · ").withStyle(Style.EMPTY.withColor(LABEL)))
-                .append(portsLine());
-        drawClipped(gfx, line, x, y, width, TEXT);
-    }
-
-    /** Another mod's structure: name, size and block count, and why it can't be built when it can't. */
-    private Component builderInfoLine() {
-        //noinspection DataFlowIssue - only called with a builder structure selected
-        Vec3i size = selectedBuilder.size();
-        MutableComponent line = Component.translatable("gui.mm.tool.info", selectedBuilder.displayName(), size.getX(), size.getY(), size.getZ(),
-                selectedBuilder.blockCount()).withStyle(Style.EMPTY.withColor(TEXT));
-        if (!selectedBuilder.buildable()) {
-            //noinspection DataFlowIssue - not buildable means there is an unbuildable block
-            line.append(Component.literal(" · ").withStyle(Style.EMPTY.withColor(LABEL)))
-                    .append(Component.translatable("gui.mm.tool.unbuildable", selectedBuilder.unbuildableBlock().getName())
-                            .withStyle(Style.EMPTY.withColor(ADJUSTED)));
-        }
-        return line;
-    }
-
-    private Component infoLine() {
-        GuiStructureRenderer renderer = selected.getGuiRenderer();
-        renderer.init();
-        Vector3i size = renderer.getStructureSize();
-        // positioned pieces plus the controller
-        int blocks = selected.layout().getPositionedPieces().size() + 1;
-        return Component.translatable("gui.mm.tool.info", selected.name(), size.x + 1, size.y + 1, size.z + 1, blocks);
-    }
-
-    private Component portsLine() {
-        if (tierRows.isEmpty()) {
-            return Component.translatable("gui.mm.tool.ports.fixed").withStyle(Style.EMPTY.withColor(LABEL));
-        }
-        MutableComponent line = Component.translatable("gui.mm.tool.ports").withStyle(Style.EMPTY.withColor(LABEL));
-        boolean first = true;
-        for (String key : tierRows.rows().keySet()) {
-            if (!first) {
-                line.append(Component.literal(" · ").withStyle(Style.EMPTY.withColor(LABEL)));
-            }
-            first = false;
-            line.append(portPart(key));
-        }
-        return line;
-    }
-
-    private Component portPart(String key) {
-        int preferred = prefs.get(key);
-        Block block = tierRows.chosenBlock(key, preferred);
-        MutableComponent part = (block == null ? Component.literal("?") : block.getName().copy());
-        if (tierRows.adjusted(key, preferred)) {
-            return part.append("*").withStyle(Style.EMPTY.withColor(ADJUSTED));
-        }
-        return part.withStyle(Style.EMPTY.withColor(TEXT));
-    }
-
-    private boolean isOnPortsLine(double mouseX, double mouseY) {
-        int x = this.leftPos + previewX;
-        int y = this.topPos + infoY;
-        // only MM structures have the ports tooltip
-        return tab == Tab.STRUCTURES && selected != null && mouseX >= x && mouseX < x + previewWidth && mouseY >= y && mouseY < y + INFO_HEIGHT;
-    }
-
-    private List<Component> portsTooltip() {
-        var lines = new ArrayList<Component>();
-        lines.add(infoLine());
-        boolean anyAdjusted = false;
-        for (String key : tierRows.rows().keySet()) {
-            lines.add(portPart(key));
-            anyAdjusted |= tierRows.adjusted(key, prefs.get(key));
-        }
-        if (anyAdjusted) {
-            lines.add(Component.translatable("gui.mm.assemble.adjusted").withStyle(ChatFormatting.GRAY));
-        }
-        return lines;
-    }
-
-    private int energyStored() {
-        return new ToolEnergy(tool(), MMConfigSetup.COMMON.toolEnergyCapacity.get()).getEnergyStored();
-    }
-
-    private void drawEnergy(GuiGraphics gfx) {
-        int x = this.leftPos + feX;
-        int y = this.topPos + storeTop;
-        gfx.fill(x, y, x + FE_WIDTH, y + STORE_HEIGHT, 0xFF373737);
-        gfx.fill(x + 1, y + 1, x + FE_WIDTH - 1, y + STORE_HEIGHT - 1, PANEL);
-        int capacity = MMConfigSetup.COMMON.toolEnergyCapacity.get();
-        int inner = STORE_HEIGHT - 2;
-        int filled = capacity <= 0 ? 0 : (int) Math.round((double) inner * energyStored() / capacity);
-        if (filled > 0) {
-            gfx.fillGradient(x + 1, y + 1 + inner - filled, x + FE_WIDTH - 1, y + STORE_HEIGHT - 1, 0xFFFF5555, 0xFFAA0000);
-        }
-    }
-
-    private boolean isOnEnergy(double mouseX, double mouseY) {
-        int x = this.leftPos + feX;
-        int y = this.topPos + storeTop;
-        return mouseX >= x && mouseX < x + FE_WIDTH && mouseY >= y && mouseY < y + STORE_HEIGHT;
-    }
-
-    private boolean compactMaterialsVisible() {
-        return compactMaterialsWidth >= 90;
-    }
-
-    /** The tool's bound ME network, or that it isn't bound. */
-    private Component meStatus() {
-        var network = ToolData.network(tool());
-        return network == null ? Component.translatable("gui.mm.tool.me.not_bound")
-                : Component.translatable("gui.mm.tool.me.bound", network.pos().toShortString(), network.dimension().location().getPath());
-    }
-
-    /**
-     * The store has more rows than the player inventory, so the inventory's own column has empty space above it
-     * (between the tab panel and the inventory grid); the ME status line lives there, clipped to that width, with
-     * the full text in a tooltip. This never touches {@link #bandBottom} / the 3D preview height.
-     */
-    private int meStatusTop() {
-        return inventoryY - ME_GAP - ME_HEIGHT;
-    }
-
-    private void drawMeStatus(GuiGraphics gfx) {
-        // ME networks only exist with AE2
-        if (!NetworkLink.AVAILABLE) {
-            return;
-        }
-        int x = this.leftPos + inventoryX;
-        int y = this.topPos + meStatusTop() + 1;
-        drawClipped(gfx, meStatus(), x, y, GRID_WIDTH, LABEL);
-    }
-
-    private boolean isOnMeStatus(double mouseX, double mouseY) {
-        if (!NetworkLink.AVAILABLE) {
-            return false;
-        }
-        int x = this.leftPos + inventoryX;
-        int y = this.topPos + meStatusTop();
-        return mouseX >= x && mouseX < x + GRID_WIDTH && mouseY >= y && mouseY < y + ME_HEIGHT;
-    }
-
     private void drawClipped(GuiGraphics gfx, Component text, int x, int y, int maxWidth, int color) {
         TextRenderUtil.drawClipped(gfx, this.font, text, x, y, maxWidth, color);
     }
 
     @Override
     protected void renderLabels(@NotNull GuiGraphics gfx, int mouseX, int mouseY) {
-        drawClipped(gfx, this.title, INSET, 6, imageWidth - 2 * INSET, TITLE);
+        if (tab == Tab.STORE || (tab == Tab.STRUCTURES && showDetail)) return;
+        drawClipped(gfx, this.title, INSET, 6, imageWidth - 2 * INSET, ToolGui.TITLE);
     }
 
     /** Store slots hold up to 512: counts above two digits are drawn compact, like the item port's screen. */
@@ -1024,35 +853,21 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
         } else if (hoveredTab != null) {
             tooltip = List.of(Component.translatable(switch (hoveredTab) {
                 case STRUCTURES -> "gui.mm.tool.tab.structures";
-                case MATERIALS -> "gui.mm.tool.tab.materials";
                 case SETTINGS -> "gui.mm.tool.tab.settings";
+                case STORE -> "gui.mm.tool.tab.store";
                 case CONFIG -> "config.mm.title";
                 case ADMIN -> "gui.mm.tool.tab.admin";
             }));
-        } else if (isOnEnergy(mouseX, mouseY)) {
-            tooltip = List.of(Component.translatable("tooltip.mm.structure_builder.energy",
-                    CountFormat.grouped(energyStored()), CountFormat.grouped(MMConfigSetup.COMMON.toolEnergyCapacity.get())));
-        } else if (isOnMeStatus(mouseX, mouseY)) {
-            tooltip = List.of(meStatus());
         } else if (tab == Tab.SETTINGS) {
             tooltip = settings.tooltip(mouseX, mouseY);
-        } else if (tab == Tab.MATERIALS) {
-            tooltip = materials.tooltip(mouseX, mouseY);
-        } else if (tab == Tab.STRUCTURES && compactMaterialsVisible() &&
-                (tooltip = compactMaterials.tooltip(mouseX, mouseY)) != null) {
-            // Show the full material name and exact counts in the compact list.
+        } else if (tab == Tab.STORE) {
+            tooltip = store.tooltip(mouseX, mouseY);
         } else if (tab == Tab.ADMIN) {
             tooltip = null;
-        } else if (isOnLayerBar(mouseX, mouseY)) {
-            tooltip = List.of(Component.translatable("jei.mm.structure.layer.hint"));
-        } else if (isOnPortsLine(mouseX, mouseY)) {
-            tooltip = portsTooltip();
-        } else if (tab == Tab.STRUCTURES && !search.isMouseOver(mouseX, mouseY)) {
+        } else if (tab == Tab.STRUCTURES && showDetail) {
+            tooltip = detail.tooltip(mouseX, mouseY);
+        } else if (tab == Tab.STRUCTURES && !showDetail && !search.isMouseOver(mouseX, mouseY)) {
             tooltip = gallery.tooltip(mouseX, mouseY);
-            if (tooltip != null && canManageCategories()) {
-                tooltip = new ArrayList<>(tooltip);
-                tooltip.add(Component.translatable("gui.mm.tool.admin.right_click").withStyle(ChatFormatting.GRAY));
-            }
         }
         if (tooltip != null) {
             gfx.renderComponentTooltip(this.font, tooltip, mouseX, mouseY);
@@ -1093,19 +908,15 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
             if (categoryNameBox.isMouseOver(mouseX, mouseY)) return super.mouseClicked(mouseX, mouseY, button);
             unfocusCategoryName();
             if (adminMouseClicked(mouseX, mouseY, button)) return true;
-        } else if (tab == Tab.STRUCTURES) {
-            if (button == 0 && isOnLayerBar(mouseX, mouseY)) {
-                GuiPos view = viewport();
-                if (mouseX < view.x() + LAYER_ARROW) {
-                    stepLayer(-1);
-                } else if (mouseX >= view.x() + view.w() - LAYER_ARROW) {
-                    stepLayer(1);
-                }
-                return true;
-            }
+        } else if (tab == Tab.STRUCTURES && !showDetail) {
             lastClickX = (int) mouseX;
             lastClickY = (int) mouseY;
             if (gallery.mouseClicked(mouseX, mouseY, button)) {
+                return true;
+            }
+        } else if (tab == Tab.STRUCTURES) {
+            if (detail.mouseClicked(mouseX, mouseY, button)) {
+                playClick();
                 return true;
             }
         }
@@ -1131,39 +942,31 @@ public class MultiblockToolScreen extends AbstractContainerScreen<MultiblockTool
             }
         } else if (tab == Tab.ADMIN) {
             if (adminMouseScrolled(mouseX, mouseY, delta)) return true;
-        } else if (tab == Tab.MATERIALS) {
-            if (materials.mouseScrolled(mouseX, mouseY, delta)) {
+        } else if (tab == Tab.STORE) {
+            if (store.mouseScrolled(mouseX, mouseY, delta)) {
                 return true;
             }
-        } else {
-            if (compactMaterialsVisible() && compactMaterials.mouseScrolled(mouseX, mouseY, delta)) {
-                return true;
-            }
-            if (isOnLayerBar(mouseX, mouseY)) {
-                // scrolling up moves up the structure
-                stepLayer(delta > 0 ? 1 : -1);
-                return true;
-            }
-            if (renderer() != null && isOnView(mouseX, mouseY)) {
-                renderer().zoom(delta);
-                return true;
-            }
+        } else if (!showDetail) {
             if (gallery.mouseScrolled(mouseX, mouseY, delta)) {
                 return true;
             }
+        } else if (detail.mouseScrolled(mouseX, mouseY, delta)) {
+            return true;
         }
         return super.mouseScrolled(mouseX, mouseY, delta);
     }
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (tab == Tab.STRUCTURES && gallery.mouseDragged(mouseX, mouseY, button)) return true;
+        if (tab == Tab.STRUCTURES && showDetail && detail.mouseDragged(mouseX, mouseY, button)) return true;
+        if (tab == Tab.STRUCTURES && !showDetail && gallery.mouseDragged(mouseX, mouseY, button)) return true;
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (gallery.mouseReleased(button)) return true;
+        if (detail.mouseReleased(mouseX, mouseY, button)) return true;
+        if (gallery.mouseReleased(mouseX, mouseY, button)) return true;
         return super.mouseReleased(mouseX, mouseY, button);
     }
 

@@ -70,20 +70,8 @@ public record ToolBuildPlan(BlockPos controllerPos, Rotation rotation, AssemblyP
         steps.add(new AssemblyPlanner.Planned(controllerPos, controllerState, List.of(controllerBlock)));
         steps.addAll(pieces.steps());
 
-        var obstructed = new ArrayList<BlockPos>();
-        for (AssemblyPlanner.Planned step : steps) {
-            if (!ToolTarget.usablePosition(level, step.pos())) {
-                obstructed.add(step.pos());
-                continue;
-            }
-            BlockState existing = level.getBlockState(step.pos());
-            boolean free = existing.isAir() || existing.canBeReplaced()
-                    || existing.is(step.state().getBlock()) || step.accepted().contains(existing.getBlock());
-            if (!free) {
-                obstructed.add(step.pos());
-            }
-        }
-        return new ToolBuildPlan(controllerPos, rotation, new AssemblyPlanner.Plan(List.copyOf(steps), pieces.unavailable()), List.copyOf(obstructed));
+        var plan = new AssemblyPlanner.Plan(List.copyOf(steps), pieces.unavailable());
+        return new ToolBuildPlan(controllerPos, rotation, plan, AssemblyPlanner.obstructions(level, plan));
     }
 
     /** The plan for this player using this tool: its extra turns and tier preferences, and what it and the player carry. */
