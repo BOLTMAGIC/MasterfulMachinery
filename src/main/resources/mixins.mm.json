@@ -9,7 +9,8 @@
     "ServerMixin"
   ],
   "client": [
-    "jei.DecoratingIngredientRendererMixin"
+    "jei.DecoratingIngredientRendererMixin",
+    "jei.EncodePatternErrorTooltipMixin"
   ],
   "minVersion": "0.8"
 }
