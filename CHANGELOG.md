@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on "Keep a Changelog" and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.36.8] - 2026-12-06
+**Special Thanks:**
+
+- **Knozyy** - Thank you for the PRs
+
+### Added
+#### 115 – remove files that should not be in this mod (thx to MiniMaxi)
+#### 115 – Fix AE2's encode pattern tooltip overlapping JEI's button tooltip
+#### 116 – Build the 1.20.1 jar with GitHub Actions
+
 ## [0.1.36.7] - 2026-12-02
 **Special Thanks:**
 
