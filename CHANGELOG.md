@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on "Keep a Changelog" and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3-1.20.1-0.1.36.9] - 2026-12-09
+
+### Fixed
+
+#### #183 – Prediction Chamber Controller stuck on "Idle - waiting for inputs" with Round Robin
+- **Problem**: a controller with recipe order set to Round Robin never started valid recipes and stayed idle; switching the recipe order to Default started them immediately.
+- **Root cause**: the round-robin selection key for an item ingredient with required NBT was composed without a separator before its `S`/`W` marker (e.g. `mm:data_modelS__1a2b`). Resolving the base item id cut the key at the first `__`, producing `mm:data_modelS` - an id that never exists. The storage cache lookup then returned nothing, the recipe was skipped, and since every round-robin candidate ends the scan without starting, no recipe was ever selected.
+- **Fix**: the composed key now puts a separator in front of the NBT marker (`__S__` / `__W__`), so the base item id resolves again and round robin rotates correctly between several input items and NBT variants.
+- **Fallback**: when the round-robin scan finds no per-stack candidates for a recipe's primary input (empty or missing cache keys, no matching single-item ingredient), the recipe is no longer skipped but takes the turn with its own key, so it runs on its first check.
+
 ## [0.1.36.8] - 2026-12-06
 **Special Thanks:**
 
@@ -852,7 +862,7 @@ Without his contribution, this update would not have been possible!
 ### Changed
 - Controller and recipe scheduling: `MachineControllerBlockEntity` now respects the following precedence when deciding how many recipes may run in parallel: structure override (if present) -> controller setting -> global config `MMConfig.MAX_PARALLEL_RECIPES`.
 - `maxParallelRecipes` semantics: absent or `-1` = use fallback (controller/global); `0` = explicitly disable parallel processing (only one active recipe allowed); valid range is clamped to `0..100`.
-- Backwards compatibility: controllers and structures without the new field continue to use the global configuration as before.
+- Backwards compatibility: controllers and recipes without the new field continue to use the global configuration as before.
 - Fixed Console Spam when recipe cant be processed due to a full output. (0.1.33.1)
 
 ### Notes

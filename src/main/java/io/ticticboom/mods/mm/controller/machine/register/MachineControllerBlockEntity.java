@@ -737,10 +737,12 @@ public class MachineControllerBlockEntity extends BlockEntity implements IContro
                         }
                     }
                     else {
-                        // if available contains only base ids (no per-stack fingerprint), try to find
-                        // matching stacks in the storages for this recipe's primary ingredient and build
-                        // per-stack candidate keys (by NBT hash or slot id)
-                        if (available == null) continue;
+                        // the cache has no per-stack keys for this item (or none at all): find matching stacks
+                        // in the storages for this recipe's primary ingredient and build per-stack candidate
+                        // keys (by NBT hash or slot id)
+                        if (available == null) available = List.of();
+                        boolean perStackFound = false;
+                        var detailed = new java.util.ArrayList<ResourceLocation>();
                         if (portStorages != null) {
                             // find the single-item ingredient for this recipe
                             io.ticticboom.mods.mm.port.item.SingleItemPortIngredient singleIng = null;
@@ -751,7 +753,6 @@ public class MachineControllerBlockEntity extends BlockEntity implements IContro
                                 }
                             }
                             if (singleIng != null) {
-                                var detailed = new java.util.ArrayList<ResourceLocation>();
                                 var itemStorages2 = portStorages.getInputStorages(ItemPortStorage.class);
                                 for (ItemPortStorage s : itemStorages2) {
                                     var handler = s.getHandler();
@@ -824,6 +825,14 @@ public class MachineControllerBlockEntity extends BlockEntity implements IContro
                                     }
                                 }
                             }
+                        }
+                        if (!detailed.isEmpty()) perStackFound = true;
+                        if (!perStackFound) {
+                            // nothing per-stack to rotate between: give this recipe the turn with its own key
+                            // instead of skipping it, so it still runs on its first check
+                            selectedRoundRobinRecipe = recipe;
+                            selectedRoundRobinInputItemId = primaryInputItemId;
+                            selectedRoundRobinLastUse = Long.MIN_VALUE;
                         }
                     }
                     continue;
@@ -1182,7 +1191,7 @@ public class MachineControllerBlockEntity extends BlockEntity implements IContro
         String hex = Integer.toHexString(json.hashCode());
         boolean strong;
         strong = single.isNbtStrong();
-        String suffix = (strong ? "S" : "W") + "__" + hex;
+        String suffix = "__" + (strong ? "S" : "W") + "__" + hex;
         return id.getNamespace() + ":" + id.getPath() + suffix;
     }
 
